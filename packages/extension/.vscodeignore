@@ -1,12 +1,11 @@
 # Ship only the built extension, the webview bundle and the manifest/readme.
 **
 !dist/extension.js
-!dist/analyzerWorker.js
 !dist/webview/**
 !dist/grammars/**
 !package.json
+!package.nls*.json
 !README.md
-!media/icon.png
-!media/tracer.svg
+!media/reader.svg
 !LICENSE
 !CHANGELOG.md

@@ -1,18 +1,10 @@
 {
-  "name": "tracer-code-flow",
-  "displayName": "Tracer: Code Flow & Map",
-  "description": "See how your code flows. Right-click a function for its flowchart, trace calls across files, and map a whole repository. 19 languages, 100% local: no AI, no network, no telemetry.",
-  "version": "0.0.8",
-  "publisher": "PrasannaMurugan",
+  "name": "code-reader-local",
+  "displayName": "Code Reader (M2)",
+  "description": "Read C/C++ control flow beside the editor. Walk through branches and loops locally.",
+  "version": "0.3.0",
+  "publisher": "local-dev",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/prasanna-cw/Tracer.git",
-    "directory": "packages/extension"
-  },
-  "bugs": {
-    "url": "https://github.com/prasanna-cw/Tracer/issues"
-  },
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -24,191 +16,140 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onCommand:tracer.openGraph",
-    "onCommand:tracer.openDiagram",
-    "onView:tracer.home",
-    "onCustomEditor:tracer.flowEditor",
-    "onCommand:tracer.showFlow",
-    "onCommand:tracer.showFunctionFlow",
-    "onCommand:tracer.traceCalls",
-    "onCommand:tracer.traceCallers",
-    "onCommand:tracer.openMap",
-    "onCommand:tracer.loadCoverage",
-    "onCommand:tracer.newAdr",
-    "onCommand:tracer.openAdr"
+    "onCustomEditor:codeReader.flowEditor"
   ],
   "contributes": {
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "tracer",
-          "title": "Tracer",
-          "icon": "media/tracer.svg"
-        }
-      ]
-    },
-    "views": {
-      "tracer": [
-        {
-          "id": "tracer.home",
-          "name": "Workspace",
-          "icon": "media/tracer.svg",
-          "contextualTitle": "Tracer"
-        }
-      ]
-    },
-    "viewsWelcome": [
-      {
-        "view": "tracer.home",
-        "contents": "Open a folder to trace its code.\n[Open Folder](command:workbench.action.files.openFolder)",
-        "when": "workbenchState == empty"
-      }
-    ],
     "commands": [
       {
-        "command": "tracer.openMap",
-        "title": "Open Map",
-        "category": "Tracer",
-        "icon": "$(type-hierarchy)"
+        "command": "codeReader.startReading",
+        "category": "Code Reader",
+        "title": "%reading.start%",
+        "icon": "$(target)"
       },
       {
-        "command": "tracer.openGraph",
-        "title": "Open Graph",
-        "category": "Tracer",
-        "icon": "$(graph)"
+        "command": "codeReader.stopReading",
+        "category": "Code Reader",
+        "title": "%reading.stop%"
       },
       {
-        "command": "tracer.openDiagram",
-        "title": "Open Saved Flow…",
-        "category": "Tracer",
-        "icon": "$(go-to-file)"
+        "command": "codeReader.readSelection",
+        "title": "%reading.readSelection%",
+        "category": "Code Reader"
       },
       {
-        "command": "tracer.loadCoverage",
-        "title": "Load Coverage Report…",
-        "category": "Tracer",
-        "icon": "$(shield)"
+        "command": "codeReader.chooseBranch",
+        "title": "%reading.chooseBranch%",
+        "category": "Code Reader"
       },
       {
-        "command": "tracer.newAdr",
-        "title": "New ADR…",
-        "category": "Tracer",
-        "icon": "$(book)"
+        "command": "codeReader.returnToFunction",
+        "title": "%reading.returnToFunction%",
+        "category": "Code Reader"
       },
       {
-        "command": "tracer.openAdr",
-        "title": "Open ADR…",
-        "category": "Tracer",
-        "icon": "$(book)"
+        "command": "codeReader.play",
+        "title": "%reading.play%",
+        "category": "Code Reader"
       },
       {
-        "command": "tracer.refresh",
-        "title": "Refresh",
-        "category": "Tracer",
-        "icon": "$(refresh)"
+        "command": "codeReader.pause",
+        "title": "%reading.pause%",
+        "category": "Code Reader"
       },
       {
-        "command": "tracer.showFlow",
-        "title": "Show Flow",
-        "category": "Tracer",
-        "icon": "$(type-hierarchy)"
+        "command": "codeReader.next",
+        "title": "%reading.next%",
+        "category": "Code Reader"
       },
       {
-        "command": "tracer.showFunctionFlow",
-        "title": "Show Flow of This Function",
-        "category": "Tracer",
-        "icon": "$(symbol-method)"
+        "command": "codeReader.back",
+        "title": "%reading.back%",
+        "category": "Code Reader"
       },
       {
-        "command": "tracer.traceCalls",
-        "title": "Trace Calls From This Function",
-        "category": "Tracer",
-        "icon": "$(references)"
+        "command": "codeReader.reselect",
+        "title": "%reading.reselect%",
+        "category": "Code Reader"
       },
       {
-        "command": "tracer.traceCallers",
-        "title": "Trace Callers of This Function",
-        "category": "Tracer",
-        "icon": "$(call-incoming)"
+        "command": "codeReader.stop",
+        "title": "%reading.stop%",
+        "category": "Code Reader"
       }
     ],
     "menus": {
-      "view/title": [
+      "editor/title": [
         {
-          "command": "tracer.refresh",
-          "when": "view == tracer.home",
-          "group": "navigation"
-        }
-      ],
-      "commandPalette": [
-        {
-          "command": "tracer.refresh",
-          "when": "false"
-        },
-        {
-          "command": "tracer.showFlow",
-          "when": "editorIsOpen"
-        },
-        {
-          "command": "tracer.showFunctionFlow",
-          "when": "editorIsOpen"
-        },
-        {
-          "command": "tracer.traceCalls",
-          "when": "editorIsOpen"
-        },
-        {
-          "command": "tracer.traceCallers",
-          "when": "editorIsOpen"
-        }
-      ],
-      "explorer/context": [
-        {
-          "command": "tracer.openMap",
-          "when": "explorerResourceIsFolder",
-          "group": "navigation@89"
-        },
-        {
-          "command": "tracer.openGraph",
-          "when": "explorerResourceIsFolder",
-          "group": "navigation@90"
-        },
-        {
-          "command": "tracer.showFlow",
-          "when": "resourceExtname =~ /^\\.(c|cc|cjs|cpp|cs|cts|cxx|dart|ex|exs|go|h|hh|hpp|hxx|java|js|jsx|kt|kts|lua|mjs|mts|php|py|pyi|rb|rs|sc|scala|swift|ts|tsx|zig)$/i && !explorerResourceIsFolder",
-          "group": "navigation@90"
+          "command": "codeReader.startReading",
+          "when": "(editorLangId == c || editorLangId == cpp) && !isInDiffEditor && !codeReader.readingOpen",
+          "group": "navigation@9"
         }
       ],
       "editor/context": [
         {
-          "submenu": "tracer.editorMenu",
+          "submenu": "codeReader.editorMenu",
           "when": "resourceExtname =~ /^\\.(c|cc|cjs|cpp|cs|cts|cxx|dart|ex|exs|go|h|hh|hpp|hxx|java|js|jsx|kt|kts|lua|mjs|mts|php|py|pyi|rb|rs|sc|scala|swift|ts|tsx|zig)$/i",
           "group": "navigation@90"
         }
       ],
-      "tracer.editorMenu": [
+      "codeReader.editorMenu": [
         {
-          "command": "tracer.showFlow",
-          "group": "1_flow@1"
+          "command": "codeReader.startReading",
+          "group": "1"
         },
         {
-          "command": "tracer.showFunctionFlow",
-          "group": "1_flow@2"
+          "command": "codeReader.readSelection",
+          "group": "2",
+          "when": "editorHasSelection && (editorLangId == c || editorLangId == cpp) && !isInDiffEditor"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "codeReader.stopReading",
+          "when": "codeReader.readingOpen"
         },
         {
-          "command": "tracer.traceCalls",
-          "group": "1_flow@3"
+          "command": "codeReader.readSelection",
+          "when": "editorHasSelection && (editorLangId == c || editorLangId == cpp) && !isInDiffEditor"
         },
         {
-          "command": "tracer.traceCallers",
-          "group": "1_flow@4"
+          "command": "codeReader.chooseBranch",
+          "when": "codeReader.panelVisible"
+        },
+        {
+          "command": "codeReader.returnToFunction",
+          "when": "codeReader.panelVisible"
+        },
+        {
+          "command": "codeReader.play",
+          "when": "codeReader.panelVisible"
+        },
+        {
+          "command": "codeReader.pause",
+          "when": "codeReader.panelVisible"
+        },
+        {
+          "command": "codeReader.next",
+          "when": "codeReader.panelVisible"
+        },
+        {
+          "command": "codeReader.back",
+          "when": "codeReader.panelVisible"
+        },
+        {
+          "command": "codeReader.reselect",
+          "when": "codeReader.panelVisible"
+        },
+        {
+          "command": "codeReader.stop",
+          "when": "codeReader.panelVisible"
         }
       ]
     },
     "customEditors": [
       {
-        "viewType": "tracer.flowEditor",
-        "displayName": "Tracer Flow",
+        "viewType": "codeReader.flowEditor",
+        "displayName": "Code Reader Flow",
         "selector": [
           {
             "filenamePattern": "*.diagram.json"
@@ -217,13 +158,13 @@
             "filenamePattern": "*.canvas"
           }
         ],
-        "priority": "default"
+        "priority": "option"
       }
     ],
     "configuration": {
-      "title": "Tracer",
+      "title": "Code Reader",
       "properties": {
-        "tracer.theme": {
+        "codeReader.theme": {
           "type": "string",
           "enum": [
             "auto",
@@ -232,31 +173,93 @@
           ],
           "enumDescriptions": [
             "Match VS Code: its colors, light or dark.",
-            "Always Tracer's light theme.",
-            "Always Tracer's dark theme."
+            "Always Code Reader's light theme.",
+            "Always Code Reader's dark theme."
           ],
           "default": "auto",
-          "description": "Theme of Tracer's flow and graph views."
+          "description": "Theme of Code Reader's flow and graph views.",
+          "scope": "window"
         },
-        "tracer.flow.traceDepth": {
+        "codeReader.language": {
+          "type": "string",
+          "enum": [
+            "zh-CN",
+            "en",
+            "auto"
+          ],
+          "default": "zh-CN",
+          "scope": "window",
+          "description": "%reading.language%"
+        },
+        "codeReader.reducedMotion": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on"
+          ],
+          "default": "auto",
+          "scope": "window",
+          "description": "%reading.reducedMotion%"
+        },
+        "codeReader.walkthrough.speed": {
           "type": "number",
-          "default": 4,
-          "minimum": 1,
-          "maximum": 8,
-          "description": "How many calls deep \"Trace Calls From This Function\" follows."
+          "enum": [
+            0.5,
+            1,
+            1.5,
+            2
+          ],
+          "default": 1,
+          "scope": "window",
+          "description": "%reading.walkthrough.speed%"
+        },
+        "codeReader.walkthrough.autoPlay": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "%reading.walkthrough.autoPlay%"
+        },
+        "codeReader.hover.panelEnabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "%reading.hover.panelEnabled%"
+        },
+        "codeReader.hover.editorEnabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "%reading.hover.editorEnabled%"
         }
       }
     },
     "submenus": [
       {
-        "id": "tracer.editorMenu",
-        "label": "Tracer"
+        "id": "codeReader.editorMenu",
+        "label": "Code Reader"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "codeReader.back",
+        "key": "ctrl+alt+shift+left",
+        "when": "codeReader.panelVisible && codeReader.walkthroughActive && editorTextFocus"
+      },
+      {
+        "command": "codeReader.next",
+        "key": "ctrl+alt+shift+right",
+        "when": "codeReader.panelVisible && codeReader.walkthroughActive && editorTextFocus"
+      },
+      {
+        "command": "codeReader.chooseBranch",
+        "key": "ctrl+alt+shift+down",
+        "when": "codeReader.panelVisible && codeReader.walkthroughActive && editorTextFocus"
       }
     ]
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node build.mjs",
-    "package": "npm run build && vsce package --no-dependencies --out tracer.vsix",
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --out code-reader-local.vsix",
     "test:vscode": "npm run build && tsx test/e2e/runTests.ts"
   },
   "dependencies": {
@@ -269,52 +272,23 @@
     "@vscode/vsce": "3.9.2",
     "esbuild": "^0.28.0"
   },
-  "icon": "media/icon.png",
-  "galleryBanner": {
-    "color": "#1e1b3a",
-    "theme": "dark"
-  },
-  "keywords": [
-    "flow",
-    "flowchart",
-    "control flow",
-    "diagram",
-    "call graph",
-    "call trace",
-    "dependency graph",
-    "architecture",
-    "code map",
-    "imports",
-    "visualization",
-    "microservices",
-    "java",
-    "python",
-    "typescript",
-    "go",
-    "csharp",
-    "kotlin",
-    "rust",
-    "php",
-    "ruby",
-    "code understanding",
-    "tracer",
-    "flow diagram",
-    "code visualization",
-    "call hierarchy",
-    "understand code",
-    "architecture diagram",
-    "control flow graph",
-    "code explorer"
-  ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "%reading.trust%",
+      "restrictedConfigurations": [
+        "codeReader.theme",
+        "codeReader.language",
+        "codeReader.reducedMotion",
+        "codeReader.walkthrough.speed",
+        "codeReader.walkthrough.autoPlay",
+        "codeReader.hover.panelEnabled",
+        "codeReader.hover.editorEnabled"
+      ]
     },
     "virtualWorkspaces": {
       "supported": false,
-      "description": "Tracer reads source files from disk."
+      "description": "Code Reader reads source files from disk."
     }
-  },
-  "homepage": "https://github.com/prasanna-cw/Tracer#readme",
-  "qna": "https://github.com/prasanna-cw/Tracer/discussions"
+  }
 }

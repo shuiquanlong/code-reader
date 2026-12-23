@@ -12,7 +12,7 @@ const action = (label: string, icon: string, command: string, tooltip: string): 
   return item;
 };
 
-/** The Tracer view in the activity bar: quick actions, and the diagrams in this workspace. */
+/** The Code Reader view in the activity bar: quick actions, and the diagrams in this workspace. */
 export class SidebarProvider implements vscode.TreeDataProvider<Item> {
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
@@ -51,9 +51,10 @@ export class SidebarProvider implements vscode.TreeDataProvider<Item> {
         .sort((a, b) => String(a.tooltip).localeCompare(String(b.tooltip)));
     };
     return [
-      action("Open Map", "type-hierarchy", "tracer.openMap", "Folders, files and how they import each other"),
-      action("Open Graph", "graph", "tracer.openGraph", "Import graph of the workspace"),
-      action("Open a saved flow…", "go-to-file", "tracer.openDiagram", "Pick a *.diagram.json or *.canvas file"),
+      action("开启跟随", "target", "codeReader.startReading", "在右侧查看当前函数，随光标高亮语句"),
+      action("Open Map", "type-hierarchy", "codeReader.openMap", "Folders, files and how they import each other"),
+      action("Open Graph", "graph", "codeReader.openGraph", "Import graph of the workspace"),
+      action("Open a saved flow…", "go-to-file", "codeReader.openDiagram", "Pick a *.diagram.json or *.canvas file"),
       diagrams,
     ];
   }

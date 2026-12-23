@@ -27,7 +27,7 @@ export interface HostAdapter {
   onDocumentInvalid?(listener: (id: string, errors: string[]) => void): () => void;
   /** Map/Graph: a source file changed on disk and the workspace was re-analyzed. */
   onGraphChanged?(listener: (graph: CodeGraph) => void): () => void;
-  /** `native`: use the host's own colors (VS Code theme) instead of Tracer's palette for the chrome. */
+  /** `native`: use the host's own colors (VS Code theme) for the chrome. */
   onThemeChanged?(listener: (theme: ThemeName, native: boolean) => void): () => void;
   reportStatus?(status: Params<"reportStatus">): void;
 }

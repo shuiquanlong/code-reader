@@ -1,0 +1,8 @@
+int FirstPositive(int first, int second)
+{
+    if (first > )
+    {
+        return first;
+    }
+    return second;
+}

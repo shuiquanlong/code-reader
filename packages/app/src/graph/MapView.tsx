@@ -25,6 +25,10 @@ export function MapView({ host, dark }: { host: HostAdapter; dark: boolean }) {
       unsubscribe?.();
     };
   }, [host]);
+  // Acknowledge a committed map, including updates received from the workspace watcher.
+  useEffect(() => {
+    if (graph?.nodes.length && !error) host.reportStatus?.({ id: "map", state: "loaded", nodeCount: graph.nodes.length });
+  }, [host, graph, error]);
   if (error) {
     return (
       <div className="empty" role="alert">

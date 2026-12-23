@@ -1,0 +1,29 @@
+change,suite,source_in_packages,test
+removed,vitest,core/test/adr.test.ts,adrFilename zero-pads the number and slugifies the title
+removed,vitest,core/test/adr.test.ts,adrTemplate round-trips through parseAdr
+removed,vitest,core/test/adr.test.ts,nextAdrNumber is 1 when there are no numbered files yet
+removed,vitest,core/test/adr.test.ts,nextAdrNumber is one past the highest existing NNNN- prefix
+removed,vitest,core/test/adr.test.ts,"parseAdr reads a heading with no number, and tolerates a missing field"
+removed,vitest,core/test/adr.test.ts,parseAdr reads a numbered heading and the status/date fields
+removed,vitest,core/test/adr.test.ts,parseAdr returns undefined for a file with no ADR-shaped heading
+removed,vitest,core/test/adr.test.ts,"parseAdr stops reading fields once the body starts, even if the body mentions 'Status:' in prose"
+removed,vitest,core/test/adr.test.ts,"slugify lowercases, replaces runs of non-alphanumerics with one hyphen, and trims hyphens at the ends"
+removed,vitest,core/test/coverage.test.ts,"applyCoverage attaches coverage on an exact path match, without mutating the input graph"
+removed,vitest,core/test/coverage.test.ts,applyCoverage counts a path with no match at all as unmatched
+removed,vitest,core/test/coverage.test.ts,applyCoverage leaves an ambiguous suffix match uncovered: a wrong link is worse than no link
+removed,vitest,core/test/coverage.test.ts,applyCoverage matches a report path that is an absolute prefix plus the graph's relative path
+removed,vitest,core/test/coverage.test.ts,parseCobertura reads line hits per class
+removed,vitest,core/test/coverage.test.ts,parseCobertura unions several classes in the same file by line number
+removed,vitest,core/test/coverage.test.ts,parseCoverage (format auto-detection) picks lcov from an SF: line and Cobertura from an XML header
+removed,vitest,core/test/coverage.test.ts,parseCoverage (format auto-detection) returns nothing for unrecognized content
+removed,vitest,core/test/coverage.test.ts,parseLcov ignores a file with no DA records
+removed,vitest,core/test/coverage.test.ts,parseLcov reads line hits per file and derives covered/total from DA records
+removed,vitest,core/test/coverage.test.ts,parseLcov unions duplicate SF blocks for the same file by line number (never double-counts or overwrites)
+removed,vitest,core/test/map.test.ts,workspace map a file with no loaded coverage shows no percentage
+removed,vitest,core/test/map.test.ts,"workspace map shows a loaded coverage percentage on a file's card, and tints it 'warning' below 50%"
+added,vitest,extension/test/manifest.test.ts,extension manifest offers both saved formats without taking over the default editor
+added,vitest,extension/test/manifest.test.ts,extension manifest uses an independent identity and keeps only the eight reading commands
+removed,vscode,extension/test/e2e/suite.ts,"New ADR writes a numbered file from the template, and the next one increments"
+added,vscode,extension/test/e2e/suite.ts,Reader fixture renders CountAccepted
+added,vscode,extension/test/e2e/suite.ts,Reader fixture renders PacketHandler::handle
+added,vscode,extension/test/e2e/suite.ts,Reader fixture renders ReadPacket

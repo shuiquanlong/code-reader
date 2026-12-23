@@ -26,7 +26,7 @@ export class FlowPanel {
 
   /** Shows `diagram`; resolves to the document id the webview will report its status under. */
   async show(diagram: Diagram, root: vscode.Uri): Promise<string> {
-    const id = `tracer-flow:${++this.seq}`;
+    const id = `codeReader.flow:${++this.seq}`;
     if (this.state) this.statuses.delete(this.state.id);
     this.state = { id, diagram, root };
     if (!this.panel) this.create();
@@ -38,7 +38,7 @@ export class FlowPanel {
   }
 
   private create(): void {
-    const panel = vscode.window.createWebviewPanel("tracer.flow", "Tracer Flow", { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true }, {
+    const panel = vscode.window.createWebviewPanel("codeReader.flow", "Code Reader Flow", { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true }, {
       ...webviewOptions(this.context.extensionUri),
       retainContextWhenHidden: true,
     });
@@ -65,7 +65,7 @@ export class FlowPanel {
           const name = diagram.title.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "flow";
           const target = await vscode.window.showSaveDialog({
             defaultUri: vscode.Uri.joinPath(s.root, `${name}.diagram.json`),
-            filters: { "Tracer flow": ["diagram.json", "canvas"] },
+            filters: { "Code Reader flow": ["diagram.json", "canvas"] },
             saveLabel: "Save flow",
           });
           if (!target) return null; // cancelled

@@ -56,7 +56,7 @@ export class Engine {
   /** A control-flow diagram of a function or a selection, or the reason there is none. */
   async flow(path: string, text: string, req: FlowRequest, resolve: CallResolver): Promise<FlowOutcome> {
     const spec = languageForPath(path);
-    if (!spec) return { ok: false, reason: `Tracer does not read ${path.slice(path.lastIndexOf(".")) || "this kind of"} files.` };
+    if (!spec) return { ok: false, reason: `Code Reader does not read ${path.slice(path.lastIndexOf(".")) || "this kind of"} files.` };
     const tree = await this.parse(spec, text);
     if (!tree) return { ok: false, reason: `The ${spec.name} parser could not be loaded.` };
     try {

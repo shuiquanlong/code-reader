@@ -42,7 +42,7 @@ export class VSCodeHost implements HostAdapter {
   private receive(raw: unknown): void {
     const r = parseToWebview(raw);
     if (!r.ok) {
-      console.error("[codemap] dropped an invalid message from the extension:", r.errors);
+      console.error("[codeReader] dropped an invalid message from the extension:", r.errors);
       return;
     }
     const m = r.value;
@@ -62,7 +62,7 @@ export class VSCodeHost implements HostAdapter {
     else p.reject(new Error(`invalid ${p.method} result: ${result.errors.join("; ")}`));
   }
 
-  private on(listener: (e: HostEvent) => void): () => void {
+  on(listener: (e: HostEvent) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -104,7 +104,7 @@ export class VSCodeHost implements HostAdapter {
   }
 
   applyEdit(id: string, diagram: Diagram): void {
-    this.call("applyEdit", { id, diagram }).catch((e: unknown) => console.error("[codemap] edit was not applied:", e));
+    this.call("applyEdit", { id, diagram }).catch((e: unknown) => console.error("[codeReader] edit was not applied:", e));
   }
   runCommand(name: "undo" | "redo"): void {
     void this.call("runCommand", { name });

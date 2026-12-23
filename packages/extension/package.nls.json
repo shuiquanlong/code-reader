@@ -1,0 +1,19 @@
+{
+  "reading.start": "Start Following Cursor",
+  "reading.stop": "Exit Walkthrough",
+  "reading.readSelection": "Read Selection",
+  "reading.chooseBranch": "Choose Branch",
+  "reading.returnToFunction": "Return to Function",
+  "reading.play": "Play or Resume",
+  "reading.pause": "Pause",
+  "reading.next": "Next Step",
+  "reading.back": "Previous Step",
+  "reading.reselect": "Reselect Branch",
+  "reading.language": "Language for the reading panel and walkthrough.",
+  "reading.reducedMotion": "Follow the system or force reduced motion.",
+  "reading.walkthrough.speed": "Playback speed. Each step takes 2.5 seconds at 1×.",
+  "reading.walkthrough.autoPlay": "Start playback automatically in trusted workspaces.",
+  "reading.hover.panelEnabled": "Show static tooltips in diagrams.",
+  "reading.hover.editorEnabled": "Show static summaries in the editor.",
+  "reading.trust": "Only current-document reading is available. Saved diagram editing requires trust."
+}

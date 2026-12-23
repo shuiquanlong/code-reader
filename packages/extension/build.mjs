@@ -1,4 +1,4 @@
-// Builds the extension: two Node bundles (extension host + analyzer worker), the integration test suite,
+// Builds the extension: the single-file extension host, the integration test suite,
 // the WASM parsers, and the web app as the webview bundle. Rebuild with `npm run build`.
 import { execSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -26,8 +26,6 @@ const node = {
 };
 await Promise.all([
   build({ ...node, entryPoints: ["src/extension.ts"], outfile: "dist/extension.js", minify: true, sourcemap: "linked" }),
-  // The TypeScript compiler and tree-sitter live in this bundle only, loaded when the graph command runs.
-  build({ ...node, entryPoints: ["src/analyzerWorker.ts"], outfile: "dist/analyzerWorker.js", minify: true }),
   build({ ...node, entryPoints: ["test/e2e/suite.ts"], outfile: "dist/test/suite.js" }),
 ]);
 

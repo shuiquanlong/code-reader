@@ -1,0 +1,19 @@
+{
+  "reading.start": "开启跟随",
+  "reading.stop": "退出讲解",
+  "reading.readSelection": "讲解选区",
+  "reading.chooseBranch": "选择分支",
+  "reading.returnToFunction": "返回完整函数",
+  "reading.play": "演示或继续",
+  "reading.pause": "暂停讲解",
+  "reading.next": "下一步",
+  "reading.back": "上一步",
+  "reading.reselect": "重新选择分支",
+  "reading.language": "阅读面板和静态讲解的语言。",
+  "reading.reducedMotion": "跟随系统设置，或强制减少动画。",
+  "reading.walkthrough.speed": "讲解倍速。默认每步 2.5 秒。",
+  "reading.walkthrough.autoPlay": "在信任的工作区自动开始讲解。",
+  "reading.hover.panelEnabled": "显示流程图静态悬停卡。",
+  "reading.hover.editorEnabled": "启用左侧代码悬停摘要。",
+  "reading.trust": "仅支持当前文档阅读。自定义图编辑器需要工作区信任。"
+}

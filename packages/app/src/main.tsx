@@ -9,6 +9,7 @@ import "./app.css";
 import { App } from "./App";
 import type { HostAdapter, HostEnv } from "./host/HostAdapter";
 import { inVsCode, VSCodeHost } from "./host/VSCodeHost";
+import { ReadingView } from "./reading/ReadingView";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root missing from index.html");
@@ -29,6 +30,10 @@ async function boot(el: HTMLElement): Promise<void> {
   if (inVsCode()) {
     const host = new VSCodeHost();
     const init = await host.call("init", {});
+    if (init.mode === "reading") {
+      createRoot(el).render(<ReadingView host={host} theme={init.theme} native={init.native} />);
+      return;
+    }
     const env: HostEnv =
       (init.mode === "editor" || init.mode === "flow") && init.documentId ? { kind: init.mode, documentId: init.documentId } : { kind: "graph", view: init.view };
     mount(el, () => host, env, init.theme, init.native);
@@ -41,5 +46,5 @@ async function boot(el: HTMLElement): Promise<void> {
 }
 
 boot(root).catch((e: unknown) => {
-  root.textContent = `CodeMap failed to start: ${e instanceof Error ? e.message : String(e)}`;
+  root.textContent = `Code Reader failed to start: ${e instanceof Error ? e.message : String(e)}`;
 });

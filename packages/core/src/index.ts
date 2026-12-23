@@ -13,7 +13,6 @@ export { layoutFlow, type LayoutOptions } from "./layout/flowLayout";
 export * from "./graph/types";
 export { findCycles, cycleEdgeKeys, edgeKey, localGraph, fileImpact, isTestFile, topFolder } from "./graph/algorithms";
 export * from "./protocol/messages";
+export type { WalkAction, WalkState, NodeSourceSpan, ReadingStamp, ReadingFocus, ReadingSnapshot } from "./protocol/reading";
 export { diagramToText, textToDiagram, isCanvasFile } from "./documents";
 export { buildMap, activateMapItem, initialMapState, revealInMap, PAGE_SIZE, type MapItem, type MapResult, type MapState } from "./graph/map";
-export { parseLcov, parseCobertura, parseCoverage, applyCoverage, type FileCoverage, type CoverageMergeResult } from "./graph/coverage";
-export { parseAdr, slugify, nextAdrNumber, adrFilename, adrTemplate, type AdrInfo } from "./graph/adr";

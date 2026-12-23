@@ -44,6 +44,45 @@ const handlers = (overrides: Partial<Handlers> = {}): Handlers => ({
 });
 
 describe("rpc server (extension side)", () => {
+  it("only lets the reading panel reveal a registered identifier and rejects document writes", async () => {
+    const f = fakeChannel();
+    const accepted: unknown[] = [];
+    serve(f.channel, {
+      revealNode: async request => {
+        accepted.push(request);
+        return true;
+      },
+    }, () => undefined);
+    const params = { sessionId: "local", revision: 2, documentVersion: 8, nodeId: "n2", spanIndex: 1 };
+    const request = { kind: "request", id: 1, method: "revealNode", params };
+    await f.send(request);
+    for (const extra of [{ path: "other.cpp" }, { line: 30 }, { documentVersion: -1 }, { spanIndex: -1 }]) {
+      await f.send({ ...request, params: { ...params, ...extra } });
+    }
+    await f.send({ ...request, method: "applyEdit", params: { id: "x", diagram } });
+    await f.send({ ...request, method: "openSource", params: { path: "x.cpp" } });
+    expect(accepted).toEqual([params]);
+    expect(f.posted).toHaveLength(7);
+    expect(f.posted.slice(1)).toEqual(Array(6).fill(expect.objectContaining({ ok: false })));
+  });
+
+  it("rejects path, timer speed, and range injection in M2 requests", async () => {
+    const f = fakeChannel();
+    const stamp = { sessionId: "s", revision: 2, documentVersion: 3 };
+    let called = 0;
+    const accept = async () => { called++; return true; };
+    serve(f.channel, { walk: accept, readingPage: accept, walkSpeed: accept }, () => undefined);
+    for (const [method, params] of [
+      ["walk", { ...stamp, action: { type: "start", nodeId: "n1", path: "any" } }],
+      ["walk", { ...stamp, action: { type: "choose", edgeId: "e0" }, line: 9 }],
+      ["walk", { ...stamp, action: { type: "openSource" } }],
+      ["walkSpeed", { ...stamp, speed: 1e30 }],
+      ["readingPage", { ...stamp, index: -3 }],
+    ]) await f.send({ id: 1, kind: "request", method, params });
+    expect(called).toBe(0);
+    expect(f.posted).toEqual(Array(5).fill(expect.objectContaining({ ok: false })));
+  });
+
   it("answers valid requests with validated responses", async () => {
     const f = fakeChannel();
     serve(f.channel, handlers(), () => undefined);

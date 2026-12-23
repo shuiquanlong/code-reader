@@ -1,11 +1,11 @@
-import { IconButton, TracerMark } from "./Icon";
+import { Brand, IconButton } from "./Icon";
 import { MenuButton, type MenuItem } from "./Menu";
 
 export type Theme = "light" | "dark";
 export type SaveState = "idle" | "saving" | "saved";
-export type View = "diagram" | "map" | "graph" | "galaxy";
+export type View = "diagram" | "map" | "graph";
 
-const VIEW_LABEL: Record<View, string> = { diagram: "Flow", map: "Map", graph: "Graph", galaxy: "Galaxy" };
+const VIEW_LABEL: Record<View, string> = { diagram: "Flow", map: "Map", graph: "Graph" };
 
 /** The segmented switch between the app's views. */
 export function ViewTabs({ view, views, onView }: { view: View; views: readonly View[]; onView: (v: View) => void }) {
@@ -60,14 +60,11 @@ export function Toolbar(p: Props) {
     { kind: "action", label: "JSON Canvas (.canvas)", icon: "json", onSelect: () => p.onExport("canvas") },
   ];
   return (
-    <header className="toolbar" role="toolbar" aria-label="Tracer">
+    <header className="toolbar" role="toolbar" aria-label="Code Reader">
       {web && (
         <>
-          <span className="brand">
-            <TracerMark />
-            Tracer
-          </span>
-          <ViewTabs view={p.view} views={["diagram", "map", "graph", "galaxy"]} onView={p.onView} />
+          <Brand />
+          <ViewTabs view={p.view} views={["diagram", "map", "graph"]} onView={p.onView} />
         </>
       )}
       {web && p.view === "diagram" && (

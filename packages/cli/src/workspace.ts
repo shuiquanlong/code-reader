@@ -25,7 +25,7 @@ export type Progress = { phase: "listing" | "reading" | "parsing" | "linking"; d
  * The whole workspace graph: TypeScript/JavaScript through the TypeScript resolver, every other supported
  * language through tree-sitter. `root` is absolute with forward slashes.
  *
- * A file cache on disk (`~/.tracer/cache`, see `FileCache`) is checked first: a file whose size and mtime
+ * A file cache on disk (`~/.code-reader/cache`, see `FileCache`) is checked first: a file whose size and mtime
  * match what was cached last time skips the read and the parse entirely, so a repeat analysis of an
  * unchanged (or mostly unchanged) workspace only redoes the files that actually changed.
  */

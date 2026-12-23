@@ -8,3 +8,4 @@ packages/app/public/graph.json
 # VS Code downloaded by the integration tests; built extension packages
 .vscode-test/
 *.vsix
+.codex-tmp/

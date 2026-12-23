@@ -1,0 +1,129 @@
+import type { Node } from "web-tree-sitter";
+import type { NodeSourceSpan } from "../protocol/reading";
+import type { Diagram } from "../schema/diagram";
+import type { Engine } from "./engine";
+import { dartBody, functionLabel, nameOf } from "./facts";
+import { type SemanticFlow } from "./control";
+import { buildCFlow } from "./cFlow";
+import { flowPages } from "./flowPages";
+import { fileSummaries, cName, type ReadingSymbol } from "./symbolSummary";
+import { functionFlow } from "./flow";
+import { languageById, languageForPath, type LanguageSpec } from "./languages";
+import { intervalLookup, SourceMapBuilder } from "./sourceMap";
+
+export type ReadingFunction = { key: string; name: string; start: number; end: number; line: number };
+export type ReadingFlow = { diagram: Diagram; sources: NodeSourceSpan[]; truncated: boolean; warning?: string; semantic?: SemanticFlow; pages?: ReturnType<typeof flowPages> };
+
+/** Owns exactly one syntax tree for an unmodified editor buffer. Never expose AST nodes to the UI. */
+export interface ReadingDocument {
+  readonly functions: readonly ReadingFunction[];
+  readonly layoutCount: number;
+  functionAt(offset: number): ReadingFunction | undefined;
+  readonly symbols?: readonly ReadingSymbol[];
+  hover?(offset: number): string | undefined;
+  build(key: string, selection?: { start: number; end: number }): ReadingFlow;
+  dispose(): void;
+}
+
+const CACHE_LIMIT = 8;
+
+function readingName(node: Node): string {
+  if (node.type !== "lambda_expression") return functionLabel(node);
+  // The first identifier inside a lambda declarator is often a parameter, not its name.
+  const parent = node.parent;
+  const binding = parent?.type === "init_declarator" ? parent.childForFieldName("declarator") : null;
+  return binding?.text ?? `lambda L${node.startPosition.row + 1}:${node.startPosition.column + 1}`;
+}
+
+function scopedName(spec: LanguageSpec, node: Node, name: string): string {
+  const parts = [node.type === "lambda_expression" ? "lambda" : name];
+  for (let p = node.parent; p; p = p.parent) {
+    if (spec.functions.includes(p.type)) parts.push(p.type === "lambda_expression" ? "lambda" : readingName(p));
+    else if (spec.types[p.type] || p.type === "namespace_definition") parts.push(nameOf(p) ?? p.type);
+  }
+  return parts.reverse().join("::");
+}
+
+export async function createReadingDocument(engine: Engine, path: string, text: string, languageId: string, english = false): Promise<ReadingDocument> {
+  // Respect the active language mode, especially C++ headers named *.h and uppercase *.C.
+  const spec = languageById(languageId) ?? languageForPath(path);
+  if (!spec?.functions.length) throw new Error("当前语言暂不支持函数流程图。");
+  const tree = await engine.parse(spec, text);
+  if (!tree) throw new Error(`无法加载 ${spec.name} 语法。`);
+  try {
+    const cFamily = spec.id === "c" || spec.id === "cpp";
+    const cards = cFamily ? fileSummaries(tree.rootNode, text, english) : undefined;
+    const functions: ReadingFunction[] = [];
+    const nodes = new Map<string, { node: Node; name: string }>();
+    const occurrences = new Map<string, number>();
+    for (const node of tree.rootNode.descendantsOfType(spec.functions)) {
+      if (!node?.isNamed || node.isMissing) continue;
+      const start = node.startIndex;
+      const end = (spec.id === "dart" ? dartBody(node) ?? node : node).endIndex;
+      if (end <= start) continue;
+      // Edits change offsets. Keep the viewport key stable and let the host
+      // check the document version and revision separately before accepting navigation.
+      const name = (cFamily && node.type !== "lambda_expression" && cName(node)) || readingName(node);
+      const scope = scopedName(spec, node, name);
+      const ordinal = occurrences.get(scope) ?? 0;
+      occurrences.set(scope, ordinal + 1);
+      const key = `${scope}#${ordinal}`;
+      functions.push({ key, name, start, end, line: node.startPosition.row + 1 });
+      nodes.set(key, { node, name });
+    }
+    const lookup = intervalLookup(functions);
+    const cache = new Map<string, ReadingFlow>();
+    let disposed = false;
+    let layouts = 0;
+    return {
+      functions, symbols: cards?.symbols,
+      hover: offset => disposed ? undefined : cards?.hover(offset),
+      get layoutCount() { return layouts; },
+      functionAt(offset) {
+        return disposed ? undefined : lookup(offset);
+      },
+      build(key, selection) {
+        const item = nodes.get(key);
+        if (!item) throw new Error("函数范围已失效。");
+        if (selection) key += "@" + selection.start + ":" + selection.end;
+        const previous = cache.get(key);
+        if (previous) {
+          cache.delete(key);
+          cache.set(key, previous);
+          return previous;
+        }
+        let flow: ReadingFlow;
+        if (cards) {
+          const semantic = buildCFlow(spec, item.node, path, text, item.name, selection, english);
+          const pages = flowPages(semantic, () => { layouts++; }, english);
+          if (pages.count === 1) pages.get(0);
+          for (const source of semantic.sources) source.summary = cards.describe(source);
+          flow = { get diagram() { return pages.get(0).diagram; }, sources: semantic.sources,
+            truncated: semantic.truncated, warning: semantic.warning, semantic, pages };
+        } else {
+          const sources = new SourceMapBuilder(spec, text, item.node, item.name);
+          const result = functionFlow(spec, item.node, path, () => undefined, sources);
+          if (!result.ok) throw new Error(result.reason);
+          layouts++;
+          flow = { diagram: result.diagram, sources: sources.sources, truncated: result.truncated, warning: result.warning };
+        }
+        cache.set(key, flow);
+        if (cache.size > CACHE_LIMIT) {
+          const oldest = cache.keys().next().value;
+          if (oldest !== undefined) cache.delete(oldest);
+        }
+        return flow;
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        cache.clear();
+        nodes.clear();
+        tree.delete();
+      },
+    };
+  } catch (error) {
+    tree.delete();
+    throw error;
+  }
+}

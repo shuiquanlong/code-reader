@@ -1,35 +1,36 @@
-# Contributing to Tracer
+# Contributing to Code Reader
 
-Thanks for helping. Tracer is a VS Code extension that draws flow diagrams of code and maps of a workspace, entirely locally (no network, no AI, no telemetry). Please keep it that way.
+This repository develops the single-file Code Reader extension, derived from [Tracer](https://github.com/prasanna-cw/Tracer). Please send changes for this edition to [shuiquanlong/code-reader](https://github.com/shuiquanlong/code-reader).
 
 ## Set up
 
-```powershell
-git clone https://github.com/prasanna-cw/Tracer.git
-cd Tracer
-npm install
-npm test            # unit tests (vitest)
-npm run lint        # warnings fail
-npm run package     # builds packages/extension/tracer.vsix
+Use Node.js 20.19 or newer and npm 10 or newer.
+
+```sh
+git clone https://github.com/shuiquanlong/code-reader.git
+cd code-reader
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+npm test
+npm run lint
 ```
 
-Requires Node 20.19+ and npm 10+. Press **F5** in VS Code to run the extension in a development window. `npm run test:vscode` runs the integration tests in a real VS Code (downloads it on first run).
+Open this folder in VS Code and press **F5** to start a development window with the bundled examples. For integration tests, set `VSCODE_EXECUTABLE_PATH` to the installed editor and run `npm run test:vscode`. Otherwise the harness can download a test editor. To exercise Restricted Mode set `CODE_READER_RESTRICTED=1` for a second run. Local packaging produces `packages/extension/code-reader-local.vsix`.
 
 ## Layout
 
-- `packages/core`: schema, analyzer, flow engine (no DOM, fs or vscode imports; ESLint enforces it)
-- `packages/app`: the webview (React, canvas graph)
-- `packages/cli`: command-line tools (`npm run flow`, `analyze`, `bench`)
-- `packages/extension`: the VS Code extension
-- `docs/DECISIONS.md`: why things are the way they are. Read it before changing behaviour.
+- `packages/core/src/engine` contains the parser, control flow, page projection and walkthrough.
+- `packages/app/src/reading` contains the diagram, cursor and playback UI.
+- `packages/extension/src/reading` contains VS Code integration and current-document state.
+- `packages/cli` contains independent command-line tools inherited from Tracer.
 
 ## Reporting a bug
 
-Open an issue with: the language and a small code sample, where the cursor was, which command you ran (Show Flow, Show Flow of This Function, Trace Calls, Open Map), and the text of any "Tracer: …" message. The **Tracer** output channel (View → Output) helps.
+Use a short, original example with the language mode, cursor position, steps and expected result. Remove personal data, private code, paths and credentials. See [SECURITY.md](SECURITY.md) for security reports.
 
 ## Pull requests
 
-- One change per pull request; explain what a user sees differently.
-- Add a test that fails without your change (`packages/core/test` for engine behaviour).
-- `npm test`, `npm run lint` and `npm run test:vscode` must pass.
-- Adding a language: put its tree-sitter node names in `packages/core/src/engine/languages.ts` (take them from a real parse tree) and add a sample to `packages/core/test/flowSamples.ts`.
+- Describe the behavior change and add a regression test for it.
+- Keep navigation bound to the open document and reject stale messages.
+- Check both English and Chinese controls for UI changes.
+- Keep generated artifacts, logs, local project data and dependencies out of source control.

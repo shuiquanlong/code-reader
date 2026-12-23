@@ -1,7 +1,7 @@
 import { errorResponse, hostEvent, okResponse, parseToHost, type HostEvent, type Method, type Params, type Result } from "@tracer/core";
 
-/** One async handler per protocol method. Throwing becomes an error response for that request. */
-export type Handlers = { [M in Method]: (params: Params<M>) => Promise<Result<M>> };
+/** Capabilities are granted per panel. In particular, reading panels cannot save a diagram or open a path. */
+export type Handlers = { [M in Method]?: (params: Params<M>) => Promise<Result<M>> };
 
 /** The slice of vscode.Webview the server needs (kept minimal so it is testable without VS Code). */
 export type Channel = {
@@ -26,7 +26,8 @@ export function serve(channel: Channel, handlers: Handlers, log: (message: strin
     }
     const req = r.value;
     try {
-      const handler = handlers[req.method] as (params: unknown) => Promise<unknown>;
+      const handler = handlers[req.method] as ((params: unknown) => Promise<unknown>) | undefined;
+      if (!handler) throw new Error("Method unavailable in this panel");
       const result = await handler(req.params);
       void channel.postMessage(okResponse(req.id, req.method, result as Result<typeof req.method>));
     } catch (e) {

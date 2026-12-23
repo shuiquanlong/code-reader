@@ -101,7 +101,7 @@ describe("cursor positions around a function", () => {
 
   it("Elixir says it is not supported instead of 'no function'", async () => {
     const r = await engine.flow("a.ex", "defmodule A do\n  def f(x), do: x\nend\n", { kind: "function", line: 2 }, noCalls);
-    expect(r).toEqual({ ok: false, reason: "Tracer cannot draw Elixir flows yet." });
+    expect(r).toEqual({ ok: false, reason: "Code Reader cannot draw Elixir flows yet." });
   });
 });
 

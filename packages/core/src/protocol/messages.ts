@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { codeGraphSchema } from "../graph/types";
 import { diagramSchema, formatIssues, type ParseResult } from "../schema/diagram";
+import { readingEvents, readingMethods } from "./reading";
 
 /**
  * Webview <-> VS Code extension protocol. Requests go webview -> extension and get exactly one response;
@@ -16,11 +17,12 @@ const none = z.null();
 
 /** Every request the webview can make: its params and the shape of its result. */
 export const methods = {
+  ...readingMethods,
   /** First call after load: which UI to show. */
   init: {
     params: z.object({}),
     // native: follow the host's own colors (VS Code theme) instead of Tracer's light/dark palette.
-    result: z.object({ mode: z.enum(["editor", "graph", "flow"]), view: z.enum(["map", "graph"]).optional(), documentId: id.optional(), theme: themeSchema, native: z.boolean() }),
+    result: z.object({ mode: z.enum(["editor", "graph", "flow", "reading"]), view: z.enum(["map", "graph"]).optional(), documentId: id.optional(), theme: themeSchema, native: z.boolean() }),
   },
   loadDiagram: { params: z.object({ id }), result: diagramSchema },
   /** Explicit save (toolbar). In the custom editor this writes the document and saves it. */
@@ -61,6 +63,7 @@ const responseSchema = z.discriminatedUnion("ok", [
 export type Response = z.infer<typeof responseSchema>;
 
 const eventSchema = z.discriminatedUnion("type", [
+  ...readingEvents,
   z.object({ kind: z.literal("event"), type: z.literal("theme"), theme: themeSchema, native: z.boolean() }),
   /** The document changed outside the webview: undo/redo, another editor, an Obsidian save on disk. */
   z.object({ kind: z.literal("event"), type: z.literal("documentChanged"), id, diagram: diagramSchema }),

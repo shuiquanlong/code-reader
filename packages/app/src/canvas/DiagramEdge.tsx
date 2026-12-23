@@ -11,7 +11,7 @@ const PRESET_STROKE: Record<string, string> = {
   "6": "var(--cat-layer-stroke)",
 };
 
-const DiagramEdgeView = memo(function DiagramEdgeView(props: EdgeProps<FlowEdge>) {
+export const DiagramEdgeView = memo(function DiagramEdgeView(props: EdgeProps<FlowEdge>) {
   const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected } = props;
   const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, curvature: 0.3 });
   if (!data) return null;

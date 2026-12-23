@@ -142,11 +142,11 @@ describe("calls followed across files (samples/polyglot)", () => {
     expect(index.resolve("x.doesNotExist", { path: SERVICE })).toBeUndefined();
   });
 
-  it("a function flow links its calls to their definitions (card opens the callee)", async () => {
+  it("a function flow lists resolved calls but a return node keeps its own source", async () => {
     const r = await engine.flow(CONTROLLER, text(CONTROLLER), { kind: "function", line: 14 }, index.resolve);
     if (!r.ok) throw new Error(r.reason);
     const step = r.diagram.nodes.find((n) => n.title?.includes("service.place"));
-    expect(step?.source).toEqual({ path: SERVICE, line: 13 });
+    expect(step?.source).toEqual({ path: CONTROLLER, line: 18 });
     expect(step?.rows?.[0]?.text).toBe("→ OrderService.place  OrderService.java:13");
     expect(step?.kind).toBe("end"); // `return service.place(...)` is a return that links to its callee
     expect(r.diagram.nodes.some((n) => n.kind === "decision" && n.subtitle === "if" && n.title === "qty <= 0")).toBe(true);
@@ -187,7 +187,7 @@ describe("calls followed across files (samples/polyglot)", () => {
 
   it("callers trace says so when nothing calls the function", () => {
     const t = callTrace(index, { path: CONTROLLER, line: 14 }, 4, "callers");
-    expect(t).toEqual({ ok: false, reason: "Nothing in this workspace calls OrderController.place (that Tracer can link by name)." });
+    expect(t).toEqual({ ok: false, reason: "Nothing in this workspace calls OrderController.place (that Code Reader can link by name)." });
   });
 
   it("file overview: functions of a file, what calls what inside it, and what it reaches elsewhere", () => {

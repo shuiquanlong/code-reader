@@ -20,6 +20,7 @@
     "analyze:demo": "npm run analyze -- --root samples/demo-repo --out samples/demo-graph.json",
     "package": "npm run package -w packages/extension",
     "test:vscode": "npm run test:vscode -w packages/extension",
+    "bench:reader": "node scripts/m0/flow.mjs",
     "flow": "npm run flow -w @tracer/cli --",
     "bench": "npm run bench -w @tracer/cli --"
   },

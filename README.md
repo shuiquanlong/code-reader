@@ -1,145 +1,59 @@
-# Tracer
+# Code Reader · VS Code 代码阅读工具
 
-**See how your code flows.** A VS Code extension that draws the flowchart of a function, the call chain across files in both directions, and an interactive map of a whole repository, in 19 languages. 100% local: no AI, no network, no telemetry.
+[English](README.en.md) · [隐私说明](PRIVACY.md) · [安全反馈](SECURITY.md) · [第三方说明](THIRD_PARTY_NOTICES.md)
 
-[Install from the Marketplace](https://marketplace.visualstudio.com/items?itemName=PrasannaMurugan.tracer-code-flow) · [Feature tour with screenshots](packages/extension/README.md) · [Why things are built the way they are](docs/DECISIONS.md)
+**M2 单文件试用版**　[控制流与推演验收](docs/m2/README.zh-CN.md) · [安装与设置](packages/extension/README.md) · [联动测试记录](docs/m1/README.zh-CN.md) · [M0 基线](docs/m0/README.zh-CN.md) · [C/C++ 报文处理样例](samples/reader/README.md)
 
-| | What you get |
+在左侧点选代码，右侧自动显示函数流程图。高亮会跟随主光标移动，点击卡片或其中一条语句可以反向选中源码。M2 以 C/C++ 为验证对象，默认中文。点 **演示** 可沿控制流观察执行顺序，在条件处选分支。讲解基于源码静态分析，未执行程序。
+
+| 语言 | 函数流程图 | 双向定位 | 静态推演 | 当前文件悬停卡 | 工程调用与依赖 | AI 增强 |
+| --- | --- | --- | --- | --- | --- | --- |
+| C | 已验证 | 已验证 | 已验证 | 已验证 | 关闭 | 关闭 |
+| C++ | 已验证 | 已验证 | 已验证 | 已验证 | 关闭 | 关闭 |
+| 其他继承语法 | 本轮未验收 | 本轮未验收 | 关闭 | 关闭 | 关闭 | 关闭 |
+
+## 在开发宿主里看第一个图
+
+从仓库根目录运行以下命令。使用已有的 Node.js 和 npm，验证版本见基线记录。
+
+```powershell
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+```
+
+1. 用 VS Code 打开本仓库，按 **F5**，选择 **Run Code Reader (M2)**。开发宿主会打开 `samples/reader`。
+2. 打开 `cpp/handle.cpp`，单击编辑器标题栏的靶心图标，或运行 **Code Reader: 开启跟随**（英文为 **Start Following Cursor**）。每个窗口只需开启一次。
+3. 在第 16、19 行之间移动。右侧的 `PacketHandler::handle` 图保持缩放，边框随光标移动。点击 `save(msg)` 可回到调用处。
+4. 在第 7 行点击 `return false;`，查看切换到的 `ReadPacket`。切到 `c/scan.c` 第 15 行，右侧应显示 `CountAccepted`。点击函数外的空白可以查看文件函数列表。
+5. 第 15 行点 **演示**。先选择条件成立，走到第 16 行的提前返回。点击 **上一步** 改选不成立，再用 **下一步** 依次查看第 18、19、20 行。选中若干完整语句后可执行 **讲解选区**。
+6. 点击面板右上角的 **跟随中** 可锁定当前函数，再次点击可恢复。关闭面板即结束跟随。
+
+开发宿主无需向日常配置安装 VSIX。阅读面板仅分析当前缓冲区，含未保存的修改。本包关闭工程扫描、跨文件命令和 AI。受限工作区可阅读当前缓冲区，图文件编辑器只在受信任工作区提供。大函数分段显示，超出分析预算时单独提示。
+
+## 常用命令
+
+| 命令 | 用途 |
 | --- | --- |
-| **Functions** | Show Flow: a function's `if`/loops/`switch`/`try`/returns as a diagram beside the code; calls link to their definitions |
-| **Calls** | Trace Calls (what this function reaches) and Trace Callers (what reaches it), across files, coloured by role |
-| **Repository** | Map (folders as cards, imports rolled up with counts), Graph (every file, cycles, filters, change impact), Galaxy (the same in 3D), all live-refreshing |
-| **Context** | Markdown docs and docker-compose linked into the graph, lcov/Cobertura coverage on the map, ADRs as plain Markdown |
-| **Diagrams** | Editable and savable (`.diagram.json`), JSON Canvas import/export, PNG/SVG export, light and dark |
+| `npm test`、`npm run lint` | 运行 Vitest 和 ESLint |
+| `npm run test:vscode` | 构建并用独立配置运行真实 VS Code 测试。离线运行前指定 `VSCODE_EXECUTABLE_PATH`，未指定时测试工具会下载编辑器 |
+| `npm run bench:reader` | 构建后验证 5 个 C/C++ 输入，输出成图摘要和热运行耗时 |
+| `npm run bench -- --files 1000 --keep` | 使用独立 CLI 与合成多语言工程测量分析、索引和成图，保留测试数据 |
+| `npm run package` | 生成 `packages/extension/code-reader-local.vsix`，仅供本地开发验证 |
+| `npm run dev` | 启动独立 Web 原型 |
+| `npm run analyze -- --root samples/demo-repo --out packages/app/public/graph.json` | 更新 Web 原型的示例依赖图 |
 
-Tested on a 6,000-file, 8-language workspace (D34) and 15,000-line files. Everything below is for working on Tracer itself.
+## 代码入口
 
-Requires Node 20.19+ and npm 10+.
-
-## Install and run (PowerShell)
-
-```powershell
-npm install
-npm run dev        # web app at http://localhost:5173
-npm test           # vitest
-npm run lint       # ESLint, warnings fail
-npm run build      # typecheck + production build
-```
-
-## Analyze a repo
-
-```powershell
-npm run analyze -- --root C:\path\to\repo --out packages/app/public/graph.json
-npm run dev    # then open the Graph tab (or http://localhost:5173/#graph)
-```
-
-The analyzer reads TypeScript and JavaScript (`.ts .tsx .js .jsx .mjs .cjs`), resolves each file against its nearest `tsconfig.json` (`paths`, `baseUrl`, `extends`; per-package in a monorepo), honors the root `.gitignore`, and skips `node_modules`, `dist`, `build`, `.git`, `coverage`. It prints a summary:
-
-```text
-files       26 (+1 skipped)
-edges       29
-unresolved  3
-external    5
-assets      0
-cycles      1 (3 edges)
-time        135 ms
-```
-
-- **unresolved**: relative or alias imports that point nowhere (listed in `graph.json` under `summary.unresolved`).
-- **external**: packages and builtins (`react`, `node:fs`). Imports of your own npm workspace packages count as edges.
-- **assets**: existing non-code files (`./app.css`).
-- **skipped**: files with syntax errors (a warning names the line).
-
-Markdown docs (`.md`/`.mdx`) and docker-compose files are indexed too, and linked into the same graph: a doc's relative link or a code span naming one function or type links to that file; a compose service's `depends_on` on another local service becomes an edge. Both appear in the file count above.
-
-`packages/app/public/graph.json` is git-ignored. Without it, the Graph tab shows `samples/demo-graph.json`, the committed analysis of `samples/demo-repo`. Regenerate that with `npm run analyze:demo`; a test fails if it is stale.
-
-Repeat analyses are cached on disk (`~/.tracer/cache`, keyed by file size and modification time): an unchanged file skips both the read and the parse, so re-analyzing a workspace you've already indexed only redoes what actually changed. Shared between the CLI, the VS Code extension, and Show Flow's own index.
-
-## Graph view
-
-| Action | How |
+| 目录 | 职责 |
 | --- | --- |
-| Pan / zoom | drag the background, mouse wheel; **Fit** in the controls |
-| Highlight a file's neighbors | hover it |
-| Imports / imported-by | click a file (the lists are clickable); Esc clears |
-| Change impact | click a file: direct dependents, every file reaching it through imports, and the tests among them |
-| Open source | double-click a file, or **Open source** in the details panel |
-| Move a file | drag it (pinned while dragging) |
-| Find files | search box (path substring); Enter jumps to the first match |
-| Filter | hide orphans, hide tests (`*.test.*`, `*_test.*`, `test_*.py`, `*Test.*`, `*Spec.*`, `test/`, `tests/`, `spec/`, `__tests__/`), per folder |
-| Local graph | depth slider 1-3 around the selected file |
-| Cycles | **Highlight cycles** colors import cycles |
-| Layout | center/repel/link force, link distance, node size, label zoom (live) |
+| [packages/extension](packages/extension) | 单文件命令、阅读会话、独立图编辑器和 Webview |
+| [packages/app](packages/app) | React 画布、Map 和 Graph |
+| [packages/core](packages/core) | 语法解析、流程、图模型与 JSON Canvas 读写 |
+| [packages/cli](packages/cli) | 工作区分析、流程导出、缓存与基准测试 |
+| [scripts/m0](scripts/m0) | C/C++ 对照、VSIX 逐文件验证 |
 
-## Convert to and from JSON Canvas
+## 来源与范围
 
-```powershell
-npm run export:canvas -- samples/save-flow.diagram.json samples/save-flow.exported.canvas
-npm run import:canvas -- samples/architecture.canvas architecture.diagram.json
-```
+基于 [Tracer 0.0.8](https://github.com/prasanna-cw/Tracer/tree/f1da9dd6d9597a49db739b6ec5e9f0230cdea11e) 开发，保留 [上游 MIT 许可与版权声明](LICENSE)。M0 移除了三维视图、架构决策记录和覆盖率导入，隔离了扩展身份与测试目录。保留内部 `@tracer/*` 包名及原有文件格式，便于同步上游。感谢 [Visor](https://github.com/sidhant-sriv/visor/tree/678884801ca1bb5d2941591d421ef6bc52a5daec) 提供光标交互思路，未引入其代码和素材。
 
-Paths are relative to where you run the command.
-
-## Diagram canvas
-
-`npm run dev`, then open the URL Vite prints. Pick a diagram in the toolbar or link to one directly: `http://localhost:5173/#architecture.canvas`. Any `.diagram.json` or `.canvas` dropped into `samples/` shows up.
-
-| Action | How |
-| --- | --- |
-| Pan / zoom / fit | drag the background, mouse wheel, bottom-left controls |
-| Move a node | drag (toggle **Snap** for a 20px grid); arrow keys on a focused node |
-| Details, open source | click a node |
-| Edit text | double-click a node's text (Ctrl+Enter or click away to commit, Esc cancels), or edit in the side panel |
-| Undo / redo | Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) |
-| Save | Ctrl+S (Chrome/Edge: pick a file once, later saves write to it; other browsers download) |
-| Walkthrough | toolbar button; Left/Right to step, Esc to exit, **Play** for 2.5s autoplay |
-
-## VS Code extension
-
-Build and install it locally:
-
-```powershell
-npm install
-npm run package                     # -> packages\extension\tracer.vsix
-code --install-extension packages\extension\tracer.vsix
-```
-
-Then, in VS Code:
-
-- **Right-click in any code file → Tracer** (works for TypeScript, JavaScript, Java, Kotlin, Python, Go, C#, Rust, C, C++, PHP, Ruby, Swift, Scala, Dart, Lua):
-  - **Show Flow**: with nothing selected, an overview of the file (its functions, what calls what, what it reaches in other files); with lines selected, the control flow of just those lines.
-  - **Show Flow of This Function**: the flowchart of the function under the cursor: `if`/`else`, loops (with their back-edge), `switch`/`match`, `try`/`catch`/`finally`, returns and throws. A call that resolves to a function in your workspace links to its definition (click the card, **Open source**).
-  - **Trace Calls From This Function**: the call tree across files (Controller → Service → Repository), coloured by role.
-  - **Trace Callers of This Function**: the other way, every function whose calls reach this one (Repository ← Service ← Controller).
-  - The diagram opens **beside** your code and is editable; **Save** writes a `.diagram.json` you can keep and annotate.
-  - Also in the explorer: right-click a file for **Show Flow**, a folder for **Open Map** or **Open Graph**.
-- **Tracer: Open Map** (or the Tracer icon in the activity bar): the workspace as an interactive diagram. It opens on the workspace and its biggest folders; **click a folder to open or close it**, and the imports between whatever is visible are rolled up with a count (`app → core: 15`). Click a file to light up just its imports and importers (everything else dims) and see its details. **Find a file** opens the folders on the way to it. Big folders show 30 items and a "+ N more" card. Services (folders with a `package.json`, `pom.xml`, `go.mod`, …) are marked with their build system. The **Graph** tab next to it is the free-moving dot view, and **Galaxy** the 3D one (one depth plane per top-level folder/service; rotate, zoom, click to open source). All three refresh automatically as you edit and save; no need to reopen the view.
-- **Tracer: Load Coverage Report…**: pick an lcov or Cobertura file (whatever your test runner already wrote) and every open Map card shows `% covered`, tinted "warning" below 50%.
-- **Tracer: New ADR…** / **Open ADR…**: a numbered `docs/adr/NNNN-title.md` from the standard template, or a list of the ones you have. Plain Markdown — they show up in Map/Graph/Galaxy like any other doc, linked by relative links and matching code spans.
-- open any `*.diagram.json` or `*.canvas`: it opens in the **Tracer Flow** editor (right-click the tab, "Reopen Editor With…" for the text);
-- the **Tracer** icon in the activity bar, or the Command Palette: **Tracer: Open Graph**, **Tracer: Open Saved Flow…**;
-- setting **tracer.theme**: `auto` (match VS Code), `light`, `dark`; **tracer.flow.traceDepth** (1-8, default 4).
-
-The same diagrams from a terminal: `npm run flow -- --root <repo> --file <file> [--line N [--end M] | --trace] --out x.diagram.json`. Speed on a big workspace: `npm run bench -- --files 6000` (see `docs/DECISIONS.md` D34).
-
-To uninstall: `code --uninstall-extension PrasannaMurugan.tracer-code-flow`.
-
-Develop: open this repo in VS Code and press **F5** ("Run Tracer extension": builds, then opens `samples/demo-repo` in an Extension Development Host). Integration tests in a real VS Code: `npm run test:vscode` (downloads VS Code, about 350 MB, on first run).
-
-**Permissions and data handling** (details in `packages/extension/README.md`): no network access and no telemetry; activates only on its commands or when a diagram file is opened; reads the diagram you open and, for the graph, the source files, Markdown docs, docker-compose files, `tsconfig.json`/`package.json` and `.gitignore` of the first workspace folder, plus the one coverage report you explicitly pick for **Load Coverage Report…**; writes only the document (through VS Code), exports you place in a save dialog, and the one file **New ADR…** creates; opens source files only inside the workspace.
-
-## Samples
-
-- `samples/save-flow.diagram.json`: native diagram with a 9-step walkthrough.
-- `samples/architecture.canvas`: plain JSON Canvas (the open format other canvas tools use), imported here.
-
-## Layout
-
-- `packages/core`: schema, JSON Canvas I/O, graph, analyzer. No DOM, React, VS Code or fs (enforced by ESLint).
-- `packages/app`: Vite + React web prototype.
-- `packages/cli`: `analyze`, `export:canvas`, `import:canvas` commands.
-- `packages/extension`: the VS Code extension (custom editor, graph command, webview host).
-- `samples/demo-repo`: synthetic project the analyzer tests run against; `samples/demo-graph.json` is its committed graph.
-- `samples/monorepo`: npm-workspaces fixture for per-package tsconfig resolution.
-- `docs/SCHEMA.md`: diagram format. `docs/DECISIONS.md`: why things are the way they are.
+`local-dev.code-reader-local` 是本地测试标识。仓库中的历史设计记录描述上游实现，当前交付范围以 M2 记录为准。本仓库公开开发源码。分发扩展安装包前仍需逐项复核语法、依赖和图标的许可与署名。

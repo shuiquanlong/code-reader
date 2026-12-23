@@ -18,7 +18,7 @@ const SIDES: [Side, Position][] = [
 ];
 
 // Invisible anchors so edges honor fromSide/toSide. Connecting by drag is not a feature yet.
-const Handles = memo(function Handles() {
+export const Handles = memo(function Handles() {
   return (
     <>
       {SIDES.map(([side, pos]) => (

@@ -1,53 +1,61 @@
-// Downloads a VS Code build (cached in the OS temp folder), opens samples/polyglot with only this
-// extension enabled, and runs dist/test/suite.js inside it. Run with: npm run test:vscode
-import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+// Real VS Code, fresh profile and disposable fixtures on every run. No shared checkout junctions.
+import { spawn } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runTests } from "@vscode/test-electron";
+import { downloadAndUnzipVSCode } from "@vscode/test-electron";
 
-const here = fileURLToPath(new URL(".", import.meta.url));
-const realRepo = resolve(here, "../../../..");
-const scratch = join(tmpdir(), "tracer-vscode-test");
+const repo = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../..");
+const scratch = mkdtempSync(join(tmpdir(), "code-reader-"));
+const workspace = join(scratch, "polyglot");
+const extension = join(repo, "packages", "extension");
+const temp = join(scratch, "tmp");
+mkdirSync(temp);
+cpSync(join(repo, "samples", "polyglot"), workspace, { recursive: true });
 
-/**
- * test-electron launches VS Code on Windows in a way that splits arguments at spaces, so a checkout in
- * e.g. "C:\Users\me\rust learning\" fails. Point VS Code at the repo through a space-free junction
- * (no admin rights needed) in the temp folder instead.
- */
-function spaceFreeRepo(): string {
-  if (!realRepo.includes(" ")) return realRepo;
-  if (scratch.includes(" ")) throw new Error(`the temp folder has a space too: ${scratch}`);
-  mkdirSync(scratch, { recursive: true });
-  const link = join(scratch, "repo");
-  if (existsSync(link) && realpathSync(link) !== realpathSync(realRepo)) rmSync(link, { recursive: false, force: true });
-  if (!existsSync(link)) symlinkSync(realRepo, link, "junction");
-  return link;
+async function main() {
+  const executable = process.env.VSCODE_EXECUTABLE_PATH ??
+    await downloadAndUnzipVSCode({ cachePath: join(scratch, "editor") });
+  if (!existsSync(executable)) throw new Error("Set VSCODE_EXECUTABLE_PATH to the VS Code executable.");
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: scratch, USERPROFILE: scratch, TEMP: temp, TMP: temp, TMPDIR: temp,
+    CODE_READER_TEST_WORKSPACE: workspace,
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.VSCODE_IPC_HOOK_CLI;
+
+  const restricted = process.env.CODE_READER_RESTRICTED === "1";
+  const user = join(scratch, "profile", "User");
+  mkdirSync(user, { recursive: true });
+  writeFileSync(join(user, "settings.json"), JSON.stringify({
+    "security.workspace.trust.enabled": true, "security.workspace.trust.startupPrompt": "never",
+    "security.workspace.trust.untrustedFiles": "open", "extensions.autoCheckUpdates": false,
+  }));
+  if (restricted) {
+    mkdirSync(join(workspace, ".vscode"), { recursive: true });
+    writeFileSync(join(workspace, ".vscode", "settings.json"), JSON.stringify({
+      "codeReader.walkthrough.autoPlay": true, "codeReader.hover.editorEnabled": true, "codeReader.language": "en",
+    }));
+  }
+  // Launch without a shell so paths containing spaces or shell metacharacters stay one argument.
+  // Only this copied fixture runs without workspace trust. Do not reuse these flags for release tests.
+  const child = spawn(executable, [
+    workspace, "--new-window", "--disable-extensions", ...(restricted ? [] : ["--disable-workspace-trust"]),
+    // The test window can be occluded by a user's editor during animation-frame sampling.
+    "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
+    "--skip-welcome", "--skip-release-notes", "--disable-telemetry", "--disable-updates",
+    "--extensionDevelopmentPath=" + extension,
+    "--extensionTestsPath=" + join(extension, "dist", "test", "suite.js"),
+    "--user-data-dir=" + join(scratch, "profile"),
+    "--extensions-dir=" + join(scratch, "extensions"),
+  ], { env, stdio: "inherit", windowsHide: true });
+  child.on("error", (error) => { console.error(error); process.exitCode = 1; });
+  child.on("exit", (code) => { process.exitCode = code ?? 1; });
 }
 
-// Set when this runs from a terminal inside VS Code (or an extension): the test VS Code would then start as
-// plain Node and try to "run" its first argument as a script.
-delete process.env.ELECTRON_RUN_AS_NODE;
-
-const repo = spaceFreeRepo();
-
-// A fresh profile every run: a restored window (earlier workspace, reopened files) would change what the tests see.
-rmSync(join(scratch, "user-data"), { recursive: true, force: true });
-const extensionDevelopmentPath = join(repo, "packages", "extension");
-
-runTests({
-  extensionDevelopmentPath,
-  extensionTestsPath: join(extensionDevelopmentPath, "dist", "test", "suite.js"),
-  cachePath: scratch,
-  launchArgs: [
-    join(repo, "samples", "polyglot"),
-    "--disable-extensions",
-    "--disable-workspace-trust",
-    "--skip-welcome",
-    "--skip-release-notes",
-    `--user-data-dir=${join(scratch, "user-data")}`,
-  ],
-}).catch((e: unknown) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
 });

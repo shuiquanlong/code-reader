@@ -1,5 +1,5 @@
 /*
- * Inside VS Code with `tracer.theme: auto`: the chrome takes VS Code's own colors and font, so Tracer looks
+ * Inside VS Code with `codeReader.theme: auto`: the chrome takes VS Code's own colors and font, so Code Reader looks
  * like part of the editor under any theme (including high contrast). Category colors and the graph palette
  * still come from light.css/dark.css (picked by VS Code's light/dark kind). Tokens only.
  */

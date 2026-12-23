@@ -289,7 +289,7 @@ export function callTrace(
       node.height = rowHeight(node.rows.length);
     }
   }
-  if (direction === "callers" && nodes.length === 1) return { ok: false, reason: `Nothing in this workspace calls ${nameOfFn(root)} (that Tracer can link by name).` };
+  if (direction === "callers" && nodes.length === 1) return { ok: false, reason: `Nothing in this workspace calls ${nameOfFn(root)} (that Code Reader can link by name).` };
   layoutFlow(nodes, edges);
   const title = direction === "callers" ? `Callers of ${nameOfFn(root)}` : `Calls from ${nameOfFn(root)}`;
   const scope = direction === "callers" ? `callers depth ${depth}` : `trace depth ${depth}`;

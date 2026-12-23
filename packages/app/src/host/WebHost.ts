@@ -37,7 +37,7 @@ export class WebHost implements HostAdapter {
     // Dev-only: unknown keys are preserved, so a typo or an invented field would otherwise go unnoticed.
     const unknown = findUnknownKeys(r.value);
     if (import.meta.env.DEV && unknown.length) {
-      console.warn(`[codemap] ${id}: keys outside the schema (kept as-is): ${unknown.join(", ")}`);
+      console.warn(`[codeReader] ${id}: keys outside the schema (kept as-is): ${unknown.join(", ")}`);
     }
     return r.value;
   }
@@ -75,7 +75,7 @@ export class WebHost implements HostAdapter {
     // Vite's dev server answers unknown paths with index.html (200), so check the content type, not just the status.
     if (res?.ok && res.headers.get("content-type")?.includes("json")) {
       const r = codeGraphSchema.safeParse(await res.json());
-      if (!r.success) throw new Error(`graph.json is not a CodeMap graph:\n${formatIssues(r.error).join("\n")}`);
+      if (!r.success) throw new Error(`Invalid graph.json:\n${formatIssues(r.error).join("\n")}`);
       return r.data;
     }
     this.notify("Showing the demo graph (samples/demo-repo). Analyze your own repo: npm run analyze -- --root <path> --out packages/app/public/graph.json");

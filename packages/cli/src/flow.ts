@@ -22,7 +22,7 @@ export async function generateFlow(a: { root: string; file: string; line?: numbe
   const files = new Map((await indexWorkspace(root)).map((f) => [f.path, f]));
   const engine = await Engine.create(wasmLoader());
   const fresh = await engine.facts(rel, text);
-  if (!fresh) throw new Error(`Tracer does not read ${rel}`);
+  if (!fresh) throw new Error(`Code Reader does not read ${rel}`);
   files.set(rel, { path: rel, facts: fresh, service: files.get(rel)?.service ?? "" });
   const index = buildFunctionIndex(files.values());
   if (a.trace) {

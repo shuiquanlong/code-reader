@@ -1,27 +1,22 @@
 {
-  // F5: build the extension, then open samples/demo-repo in an Extension Development Host.
+  // F5: build the extension, then open the C and C++ examples in an Extension Development Host.
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Tracer extension",
+      "name": "Run Code Reader (M2)",
       "type": "extensionHost",
       "request": "launch",
-      "args": ["--extensionDevelopmentPath=${workspaceFolder}/packages/extension", "${workspaceFolder}/samples/demo-repo"],
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}/packages/extension", "${workspaceFolder}/samples/reader"],
       "outFiles": ["${workspaceFolder}/packages/extension/dist/**/*.js"],
-      "preLaunchTask": "tracer: build extension"
+      "preLaunchTask": "codeReader: build extension"
     },
     {
-      "name": "Tracer integration tests",
-      "type": "extensionHost",
+      "name": "Code Reader isolated integration tests",
+      "type": "node-terminal",
       "request": "launch",
-      "args": [
-        "--extensionDevelopmentPath=${workspaceFolder}/packages/extension",
-        "--extensionTestsPath=${workspaceFolder}/packages/extension/dist/test/suite.js",
-        "--disable-extensions",
-        "${workspaceFolder}/samples/demo-repo"
-      ],
-      "outFiles": ["${workspaceFolder}/packages/extension/dist/**/*.js"],
-      "preLaunchTask": "tracer: build extension"
+      "command": "npm run test:vscode",
+      "cwd": "${workspaceFolder}",
+      "env": { "VSCODE_EXECUTABLE_PATH": "${execPath}" }
     }
   ]
 }

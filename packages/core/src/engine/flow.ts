@@ -4,6 +4,7 @@ import type { Diagram, DiagramEdge, DiagramNode, Side } from "../schema/diagram"
 import { cleanCallee } from "./callee";
 import { dartBody, functionLabel, isIterationCallback, nameOf } from "./facts";
 import type { LanguageSpec } from "./languages";
+import type { SourceMapBuilder } from "./sourceMap";
 
 /** A function the workspace defines, as found by the call resolver. */
 export type CallTarget = { path: string; line: number; name: string; container?: string };
@@ -97,6 +98,7 @@ class Builder {
     private readonly path: string,
     private readonly container: string | undefined,
     private readonly resolve: CallResolver,
+    private readonly sourceMap?: SourceMapBuilder,
   ) {}
 
   private add(n: NodeInit, line: number | undefined): string {
@@ -248,9 +250,8 @@ class Builder {
       },
       line,
     );
-    // A resolved call makes the card open the callee's definition; otherwise it opens this statement.
-    const node = this.nodes.find((n) => n.id === id);
-    if (node && resolved[0]) node.source = { path: resolved[0].t.path, line: resolved[0].t.line };
+    // A resolved call can add a row, but this node's source always stays at the caller.
+    this.sourceMap?.statements(id, stmts);
     this.link(from, id);
     return [{ id }];
   }
@@ -259,6 +260,7 @@ class Builder {
 
   private decision(title: string, keyword: string, category: Cat, n: Node, from: readonly Exit[]): string {
     const id = this.add({ kind: "decision", category, title, subtitle: keyword, height: 60 }, n.startPosition.row + 1);
+    this.sourceMap?.header(id, n, bodyOf(n));
     this.link(from, id);
     return id;
   }
@@ -369,11 +371,13 @@ class Builder {
     for (const h of handlers) {
       const hBody = bodyOf(h);
       const hid = this.add({ kind: "decision", category: "warning", title: headerOf(h, hBody) || "catch", subtitle: "catch", height: 60 }, h.startPosition.row + 1);
+      this.sourceMap?.header(hid, h, hBody);
       this.link([{ id, label: "error" }], hid, { style: "dashed" });
       exits = [...exits, ...this.walk(statementsOf(hBody), [{ id: hid }])];
     }
     if (fin) {
       const fid = this.add({ kind: "decision", category: "note", title: "finally", subtitle: "finally", height: 60 }, fin.startPosition.row + 1);
+      this.sourceMap?.header(fid, fin, bodyOf(fin));
       this.link(exits, fid);
       exits = this.walk(statementsOf(bodyOf(fin) ?? fin), [{ id: fid }]);
     }
@@ -394,8 +398,7 @@ class Builder {
       },
       n.startPosition.row + 1,
     );
-    const node = this.nodes.find((x) => x.id === id);
-    if (node && resolved[0]) node.source = { path: resolved[0].t.path, line: resolved[0].t.line };
+    this.sourceMap?.statements(id, [n]);
     this.link(from, id);
     return []; // nothing falls through a return or throw
   }
@@ -472,13 +475,14 @@ function soleFunction(spec: LanguageSpec, s: Node): Node | undefined {
   return fn.startPosition.row <= s.startPosition.row + 3 && fn.endPosition.row >= s.endPosition.row - 1 ? fn : undefined;
 }
 
-function functionFlow(spec: LanguageSpec, fn: Node, path: string, resolve: CallResolver): FlowOutcome {
-  const name = functionLabel(fn);
+export function functionFlow(spec: LanguageSpec, fn: Node, path: string, resolve: CallResolver, sourceMap?: SourceMapBuilder): FlowOutcome {
+  const name = sourceMap?.name ?? functionLabel(fn);
   const container = containerOfFunction(spec, fn);
   const title = container ? `${container}.${name}` : name;
-  const b = new Builder(spec, path, container, resolve);
+  const b = new Builder(spec, path, container, resolve, sourceMap);
   const entry = b.start(title, fn.startPosition.row + 1, `${path.slice(path.lastIndexOf("/") + 1)}:${fn.startPosition.row + 1}`);
   const body = functionBody(fn);
+  if (entry[0]) sourceMap?.header(entry[0].id, fn, body);
   const exits = b.walk(statementsOf(body), entry);
   b.finish(exits);
   return withWarning(done(b, title, path, `function ${name}`), body ?? fn);
@@ -492,7 +496,7 @@ function withWarning(r: FlowOutcome, scope: Node): FlowOutcome {
 }
 
 export function buildFlow(spec: LanguageSpec, root: Node, text: string, path: string, req: FlowRequest, resolve: CallResolver): FlowOutcome {
-  if (!spec.functions.length) return { ok: false, reason: `Tracer cannot draw ${spec.name} flows yet.` };
+  if (!spec.functions.length) return { ok: false, reason: `Code Reader cannot draw ${spec.name} flows yet.` };
   if (req.kind === "function") {
     const fn = functionNodeAt(spec, root, req.line, text, req.column);
     if (!fn) return { ok: false, reason: "There is no function at the cursor. Click inside a function and try again." };

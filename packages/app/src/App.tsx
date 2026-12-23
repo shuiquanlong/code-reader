@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { toBlob, toSvg } from "html-to-image";
 import { toJsonCanvas, type Diagram } from "@tracer/core";
@@ -9,20 +9,23 @@ import { WalkthroughBar } from "./canvas/WalkthroughBar";
 import type { HostAdapter, HostEnv } from "./host/HostAdapter";
 import { SidePanel } from "./ui/SidePanel";
 import { Toasts, useToasts } from "./ui/Toasts";
-import { TracerMark } from "./ui/Icon";
+import { Brand } from "./ui/Icon";
 import { Toolbar, ViewTabs, type SaveState, type Theme, type View } from "./ui/Toolbar";
 import { MapView } from "./graph/MapView";
 import { GraphView } from "./graph/GraphView";
-// Three.js is ~500 kB: loaded only if the Galaxy tab is actually opened, not on every Map/Graph/Flow load.
-const GalaxyView = lazy(() => import("./graph/GalaxyView").then((m) => ({ default: m.GalaxyView })));
 
 const EMPTY: Diagram = { version: 1, title: "", nodes: [], edges: [] };
 const DEFAULT_ID = "save-flow.diagram.json";
 const GRAPH_HASH = "#graph";
 const MAP_HASH = "#map";
-const GALAXY_HASH = "#galaxy";
-const THEME_KEY = "tracer.theme";
+const THEME_KEY = "codeReader.theme";
 const STEP_MS = 2500;
+
+function viewForHash(hash: string): View {
+  if (hash === GRAPH_HASH) return "graph";
+  if (hash === MAP_HASH) return "map";
+  return "diagram";
+}
 
 function readTheme(): Theme {
   try {
@@ -65,10 +68,7 @@ export function App({ createHost, env, initialTheme, initialNative = false }: Pr
 
   const [view, setView] = useState<View>(() => {
     if (env.kind === "graph") return env.view ?? "map";
-    if (web && location.hash === GRAPH_HASH) return "graph";
-    if (web && location.hash === MAP_HASH) return "map";
-    if (web && location.hash === GALAXY_HASH) return "galaxy";
-    return "diagram";
+    return web ? viewForHash(location.hash) : "diagram";
   });
   const [theme, setTheme] = useState<Theme>(() => initialTheme ?? readTheme());
   const [native, setNative] = useState(initialNative);
@@ -104,7 +104,7 @@ export function App({ createHost, env, initialTheme, initialNative = false }: Pr
         setStepIndex(null);
         setPlaying(false);
         host.reportStatus?.({ id: currentId, state: "loaded", nodeCount: d.nodes.length });
-        if (web && location.hash !== GRAPH_HASH) history.replaceState(null, "", `#${encodeURIComponent(currentId)}`);
+        if (web && viewForHash(location.hash) === "diagram") history.replaceState(null, "", `#${encodeURIComponent(currentId)}`);
       },
       (e: unknown) => {
         if (cancelled) return;
@@ -150,12 +150,13 @@ export function App({ createHost, env, initialTheme, initialNative = false }: Pr
     setCurrentId(id);
   };
 
-  // The hash is the route (web only): #graph, or #<diagram file>. Back/forward and pasted links work.
+  // The hash is the route (web only): #map, #graph, or #<diagram file>.
   useEffect(() => {
     if (!web) return;
     const onHash = () => {
-      if (location.hash === GRAPH_HASH || location.hash === MAP_HASH || location.hash === GALAXY_HASH) {
-        setView(location.hash === GRAPH_HASH ? "graph" : location.hash === MAP_HASH ? "map" : "galaxy");
+      const next = viewForHash(location.hash);
+      if (next !== "diagram") {
+        setView(next);
         return;
       }
       const id = decodeURIComponent(location.hash.slice(1));
@@ -191,7 +192,7 @@ export function App({ createHost, env, initialTheme, initialNative = false }: Pr
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.native = String(native);
-    if (!web) return; // in VS Code the theme comes from VS Code and the codemap.theme setting
+    if (!web) return; // in VS Code the theme comes from VS Code and the codeReader.theme setting
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch {
@@ -304,9 +305,7 @@ export function App({ createHost, env, initialTheme, initialNative = false }: Pr
         <Toolbar
           mode={web ? "web" : "editor"}
           view={view}
-          onView={(v) =>
-            (location.hash = v === "graph" ? GRAPH_HASH : v === "map" ? MAP_HASH : v === "galaxy" ? GALAXY_HASH : encodeURIComponent(currentId ?? DEFAULT_ID))
-          }
+          onView={(v) => (location.hash = v === "diagram" ? encodeURIComponent(currentId ?? DEFAULT_ID) : `#${v}`)}
           diagrams={diagrams}
           currentId={currentId}
           onOpen={open}
@@ -330,12 +329,9 @@ export function App({ createHost, env, initialTheme, initialNative = false }: Pr
         />
       )}
       {env.kind === "graph" && (
-        <header className="toolbar" role="toolbar" aria-label="Tracer">
-          <span className="brand">
-            <TracerMark />
-            Tracer
-          </span>
-          <ViewTabs view={view} views={["map", "graph", "galaxy"]} onView={setView} />
+        <header className="toolbar" role="toolbar" aria-label="Code Reader">
+          <Brand />
+          <ViewTabs view={view} views={["map", "graph"]} onView={setView} />
         </header>
       )}
       {view === "graph" ? (
@@ -345,12 +341,6 @@ export function App({ createHost, env, initialTheme, initialNative = false }: Pr
       ) : view === "map" ? (
         <main className="workspace">
           <MapView host={host} dark={theme === "dark"} />
-        </main>
-      ) : view === "galaxy" ? (
-        <main className="workspace">
-          <Suspense fallback={<div className="empty">Loading galaxy…</div>}>
-            <GalaxyView host={host} theme={theme} />
-          </Suspense>
         </main>
       ) : (
         <main className="workspace">

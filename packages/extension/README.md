@@ -1,164 +1,21 @@
-<div align="center">
+# Code Reader · M2 单文件试用版
 
-<img src="https://raw.githubusercontent.com/prasanna-cw/Tracer/main/packages/extension/media/icon.png" alt="Tracer" width="96" />
+在 VS Code 内阅读当前 C/C++ 函数。右侧显示流程图和中文静态讲解，左侧用装饰标出当前步骤。推演沿源码控制流移动，不运行程序，不求出变量值。
 
-# Tracer: Code Flow & Map
+## 走一遍函数
 
-**Understand any code in seconds. Right-click a function, see its flow.**
+1. 在 VS Code 的扩展视图中选择 **从 VSIX 安装**，安装本地试用包。打开 C 或 C++ 文件，点击编辑器标题栏靶心，或执行 **Code Reader: 开启跟随**。英文命令名为 **Start Following Cursor**。
+2. 在代码中移动光标，同一段内只更新高亮。点图上的语句或调用可回到当前文档对应位置。点击 **跟随中** 锁定函数，锁定后修改源码需解锁刷新。
+3. 点 **演示**，或用 **下一步** 从入口单步查看。判断点会停下来等你选择。**上一步** 退回一步，**重新选择** 回到最近的分支并丢弃后续路线。**从此处讲解** 从光标处起步，前置条件未知。
+4. 要只看一段，选中同一函数内的完整语句，运行 **Code Reader: 讲解选区**。用 **返回完整函数** 退出选区。大函数可按段跳转，光标和推演会跟随节点跨段。
+5. 左侧有焦点且推演已启动时，可用 `Ctrl+Alt+Shift+Left/Right` 回退或前进，用 `Ctrl+Alt+Shift+Down` 选分支。画布内可用方向键、Enter 和 Esc。原有 `Alt+Left/Right` 保留。
 
-Flowcharts of your functions, the call chain across files, and an interactive map of your whole repository, in 19 languages, built right into VS Code.
+## 设置和限制
 
-![Installs](https://img.shields.io/visual-studio-marketplace/i/PrasannaMurugan.tracer-code-flow?label=installs&color=6d5dfc)
-![Rating](https://img.shields.io/visual-studio-marketplace/r/PrasannaMurugan.tracer-code-flow?color=6d5dfc)
-![Version](https://img.shields.io/visual-studio-marketplace/v/PrasannaMurugan.tracer-code-flow?color=6d5dfc)
-![License](https://img.shields.io/github/license/prasanna-cw/Tracer?color=6d5dfc)
+- `codeReader.language` 默认中文，可选 `en` 或 `auto`。`codeReader.reducedMotion` 可选 `on`。右侧悬停默认开启，左侧需启用 `codeReader.hover.editorEnabled`。
+- 默认手动启动，每步 2.5 秒，支持 0.5、1、1.5、2 倍速。循环第 3 轮或累计 100 步会触发保护，可退出或回退。缺失声明、宏条件、异常候选和协程等待点都有静态分析局限。
+- 同屏最多 120 个节点。单文件限制 4 MiB，单函数语义分析有 5,000 个节点和 3 秒等预算。出现分析不完整提示时，只能依据已覆盖部分阅读。
+- 仅 C 和 C++ 验证了本版推演。其他语言保留基础阅读入口。扩展不启用工程索引、跨文件跳转、AI、工作区源码缓存或遥测。受限模式下仅开放当前文档阅读。信任模式下可在 **重新打开编辑器的方式** 中选用独立图编辑器，不接管默认图文件关联。
+- 扩展标识为 `local-dev.code-reader-local`。本地试用，不代表已完成公开发布审计。
 
-**100% local. No AI. No network. No telemetry.**
-
-</div>
-
-![A function's control flow, drawn beside the code](https://raw.githubusercontent.com/prasanna-cw/Tracer/main/packages/extension/media/screenshots/flow.png)
-
-## Why Tracer
-
-Reading unfamiliar code means holding branches, loops and calls in your head. Tracer draws them for you, from the code itself, so a pull request, a legacy method or a new microservice makes sense in a minute instead of an hour.
-
-- **No setup.** Install, right-click, done. No configuration, no account, no API key.
-- **Private by design.** Your code never leaves your machine. Tracer makes no network requests at all, and uses no AI service.
-- **Any language, any size.** 19 languages, 10-service workspaces, files of 15,000 lines.
-- **Fast.** The diagram appears immediately; a 15,000-line file takes well under a second.
-- **Yours to keep.** Save a diagram as a `.diagram.json` file, edit it, or export PNG, SVG and JSON Canvas.
-
-## Features
-
-### Show Flow of a function
-
-Put the cursor in a function, right-click, **Tracer → Show Flow**. You get its `if`/`else`, loops (with the back-edge), `switch`/`match`, `try`/`catch`/`finally`, `return` and `throw`, one card per step. Calls that resolve to code in your workspace link to their definition: click the card, then **Open source**.
-
-![Flow of a function](https://raw.githubusercontent.com/prasanna-cw/Tracer/main/packages/extension/media/screenshots/flow.png)
-
-Select a few lines and run **Show Flow** to draw just those lines.
-
-### Trace calls across files
-
-**Tracer → Trace Calls From This Function** follows the call chain through your workspace (Controller → Service → Repository), coloured by role, up to the depth you set. **Trace Callers of This Function** goes the other way: who calls this function, and who calls them.
-
-![Call trace across files](https://raw.githubusercontent.com/prasanna-cw/Tracer/main/packages/extension/media/screenshots/trace.png)
-
-### File overview
-
-Right-click a file in the explorer for a map of its functions: who calls whom inside the file, and what it reaches in other files.
-
-![File overview](https://raw.githubusercontent.com/prasanna-cw/Tracer/main/packages/extension/media/screenshots/file-overview.png)
-
-### Map your repository
-
-Open the **Tracer** icon in the activity bar, or run **Tracer: Open Map**. Folders are cards; click one to open or close it. Imports between folders are rolled up with a count (`app → core: 15`). Click a file to light up what it imports and what imports it. Services (a `package.json`, `pom.xml`, `go.mod`, `*.csproj`…) are marked automatically, which makes a ten-service workspace readable at a glance.
-
-![Workspace map](https://raw.githubusercontent.com/prasanna-cw/Tracer/main/packages/extension/media/screenshots/map.png)
-
-### The graph
-
-The **Graph** tab is the free-moving view of every file: hover to highlight neighbours, drag to rearrange, search, hide tests and orphans, highlight import cycles. It glides smoothly even with thousands of files.
-
-Click a file for its **change impact** before you touch it: how many files import it directly, how many reach it through other files, and which tests are among them.
-
-![Import graph](https://raw.githubusercontent.com/prasanna-cw/Tracer/main/packages/extension/media/screenshots/graph.png)
-
-Map and Graph stay current: edit and save a file, and the open view updates on its own, no need to reopen it. Repeat opens of a workspace you've already analyzed are near-instant too, since unchanged files are never reparsed.
-
-### Galaxy: the same workspace in 3D
-
-A third tab next to Map and Graph. Every file is a sphere; each top-level folder or service gets its own depth plane, so a multi-service workspace visually separates instead of overlapping. Drag to rotate, scroll to zoom, hover to see a name, click to open source.
-
-### Docs and docker-compose, linked in
-
-Markdown files and docker-compose files show up in the map and graph alongside your code. A doc's relative link, or a code span naming one function or type, links to that file. A compose service's `depends_on` on another local service becomes an edge, so your deployment shape sits next to your import graph.
-
-### Coverage diagnostics
-
-**Tracer: Load Coverage Report…** reads an lcov or Cobertura file — whatever Jest, Vitest, pytest-cov, `go test -cover` or similar already wrote — and shows `% covered` on each file's card in the Map, tinting anything under 50% as a warning.
-
-### Architecture decision records
-
-**Tracer: New ADR…** writes a numbered `docs/adr/0007-your-title.md` from the standard template (Context, Decision, Consequences) and opens it; **Tracer: Open ADR…** lists every one you have, with its status. They're plain Markdown files, so they show up and link into the map and graph like any other doc — no new format to learn, and no app lock-in.
-
-### Light and dark
-
-Diagrams follow your VS Code theme, or force one with the `tracer.theme` setting.
-
-![Light theme](https://raw.githubusercontent.com/prasanna-cw/Tracer/main/packages/extension/media/screenshots/flow-light.png)
-
-## Get started in 30 seconds
-
-1. Install Tracer and open a project.
-2. Open a code file and click inside a function.
-3. Right-click → **Tracer → Show Flow**.
-
-| I want to… | Do this |
-| --- | --- |
-| Understand a function | Cursor in it → right-click → **Tracer → Show Flow** |
-| Understand a few lines | Select them → **Tracer → Show Flow** |
-| See what a function ends up calling | **Tracer → Trace Calls From This Function** |
-| See who calls a function | **Tracer → Trace Callers of This Function** |
-| Understand a file | Right-click it in the explorer → **Tracer → Show Flow** |
-| See how a repo is organised | **Tracer** icon in the activity bar, or **Tracer: Open Map** |
-| Know what a change could break | **Graph** tab → click the file → **Change impact** |
-| Keep a diagram | **Save** in the flow panel (writes `*.diagram.json`) |
-
-## Languages
-
-| Depth | Languages |
-| --- | --- |
-| **Deep**: flows, calls and imports linked across files | TypeScript, JavaScript (JSX/TSX), Java, Kotlin, Python, Go, C# |
-| **Standard**: functions, calls, imports, control flow | Rust, C, C++, PHP, Ruby, Swift, Scala, Dart, Lua, Zig |
-| **Any other file** | Shown in the map and graph |
-
-## Settings
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `tracer.theme` | `auto` | `auto` follows VS Code; or force `light` / `dark` |
-| `tracer.flow.traceDepth` | `4` | How many call levels **Trace Calls** and **Trace Callers** follow (1–8) |
-
-## Reading a flow
-
-- **Rounded top card**: the function and where it lives.
-- **Dashed card**: a decision (`if`, `switch`, a loop). Arrows are labelled `yes` / `no`, the case, `each`, `done`.
-- **Plain cards**: steps. A resolved call shows `→ Class.method  File.ext:line`.
-- **Red cards**: `throw` / `raise` and error paths.
-
-Flows show the **structure** of your code. Nothing is guessed or written for you.
-
-## Privacy and permissions
-
-Tracer is built so you can run it on code you cannot share.
-
-| | |
-| --- | --- |
-| Network | **None.** No requests; the webview's Content-Security-Policy allows no `http(s)` source. No remote scripts, fonts or images. |
-| AI / telemetry | **None.** Nothing is collected or sent. |
-| Activation | Only when you open the Tracer view, run one of its commands, or open a `*.diagram.json` / `*.canvas` file. |
-| Files read | Source files, build manifests, Markdown docs, docker-compose files, `tsconfig.json` and the root `.gitignore` of your workspace, skipping `node_modules`, `dist`, `build`, `.git`, virtual environments and other caches. Plus the one coverage report you explicitly pick for **Load Coverage Report…**. Kept in memory, plus a per-file cache on disk (`~/.tracer/cache`) so a repeat analysis skips unchanged files — never your source text itself, just enough (size, modification time, extracted facts) to know what changed. |
-| Files written | A diagram only when you save it. Exports only where you choose. **New ADR…** writes the one Markdown file it creates. |
-| Files opened | **Open source** opens files inside the workspace only. |
-| Restricted Mode | Works in untrusted workspaces: it only reads files. |
-
-## Good to know
-
-- Control flow is read from the code's syntax. Lambdas and callbacks passed to `map`, `forEach`, `each` read as part of their function; other callbacks (route handlers, hooks, tests) get flows of their own.
-- Calls are linked to definitions by name and receiver. Very common names (`get`, `add`…) and ambiguous matches are left unlinked rather than guessed.
-- Calls between services over HTTP or gRPC are not linked; a docker-compose `depends_on` between two services with a local `build:` is, but only that — Kubernetes, Terraform and similar infra-as-code formats are not read yet.
-- Very large files: the overview shows the first 60 functions and says how many more there are.
-- Elixir files appear in the map and graph; their flows are not drawn yet.
-
-## Troubleshooting
-
-- **No Tracer entry in the right-click menu**: the file type may not be supported, or reload the window (Ctrl+Shift+P → *Developer: Reload Window*).
-- **"There is no function at the cursor"**: click inside a function and try again.
-- **Calls into other files are not linked on the first flow**: Tracer is still reading a large workspace in the background. Run Show Flow again in a moment.
-- **Anything else**: open the **Tracer** output channel (View → Output) and [report it](https://github.com/prasanna-cw/Tracer/issues/new?template=bug_report.md) with a small code sample.
-
-## Feedback and contributing
-
-Tracer is open source (MIT): [github.com/prasanna-cw/Tracer](https://github.com/prasanna-cw/Tracer). Bug reports, ideas and pull requests are welcome; see [CONTRIBUTING](https://github.com/prasanna-cw/Tracer/blob/main/CONTRIBUTING.md). If Tracer saves you time, a ⭐ on GitHub and a rating on the Marketplace help others find it.
+- 本地派生自 [Tracer 0.0.8](https://github.com/prasanna-cw/Tracer/tree/f1da9dd6d9597a49db739b6ec5e9f0230cdea11e)，保留其 MIT 声明。感谢 [Visor](https://github.com/sidhant-sriv/visor) 提供交互思路，未引入其源码或资源。

@@ -1,47 +1,21 @@
-# Changelog
+# Code Reader 更新记录
 
-## 0.0.8
+## 0.3.0 · M2 单文件试用版
 
-- **Trace Callers of This Function**: the other direction of Trace Calls. Right-click in a function to see every function that calls it, and who calls those, across files.
-- **Change impact** in the Graph's file details: how many files import this one directly, how many reach it through other files, and which tests are among them (clickable).
-- Test files are recognised in every language now (`_test.go`, `test_*.py`, `FooTest.java`, `*_spec.rb`, `tests/` folders…), so **Hide tests** works outside JavaScript/TypeScript too.
-- Fixed: in some setups (drive-letter case, folders opened through a link) the file you were editing was indexed twice, so calls into it were not linked.
+- 完善 C/C++ 分支、循环、跳转、条件编译、选区边界与初始化顺序。
+- 支持静态讲解、选分支、回退改选、倍速、快捷键和减少动画。
+- 分离完整语义与显示分段。加入当前文档声明和注释卡片。
+- 关闭工作区分析、跨文件命令和文件监听，受限工作区只提供单文件阅读。
 
-## 0.0.7
+## 0.2.0 · M1 光标联动
 
-- **Galaxy**: a third tab next to Map and Graph — the same workspace in 3D, one depth plane per top-level folder/service. Rotate, zoom, hover and click to open source. Loaded only when you open it, so it adds nothing to Map/Graph's own load time.
-- **Coverage diagnostics**: **Tracer: Load Coverage Report…** reads an lcov or Cobertura file (whatever your test runner already produces) and shows `% covered` on each file's card in the Map, tinting anything under 50% as a warning.
-- **Architecture decision records**: **Tracer: New ADR…** writes a numbered `docs/adr/NNNN-title.md` from the standard template and opens it; **Tracer: Open ADR…** lists every ADR you have. They're plain Markdown, so they show up in Map/Graph like any other doc.
-- Map/Graph no longer resets its layout to the center on a live refresh — only genuinely new files animate in; everything else keeps its position.
+- 新增“开启跟随”，在相邻编辑器组打开中文只读流程图，保留左侧焦点。
+- 高亮当前语句、合并节点子行和调用表达式，点击卡片回到源码。支持锁定与恢复。
+- 同一函数内移动不重新解析、布局或缩放。编辑后立即禁用过期跳转，待输入暂停后再更新。
 
-## 0.0.6
+## 0.1.0 · M0 本地验证版
 
-- Map and Graph refresh automatically while they're open: edit and save, and the diagram updates in place, no need to reopen the view.
-- Analysis is cached on disk, so opening Map/Graph again on a workspace you've already analyzed is instant instead of a full re-scan; only changed files are reparsed.
-- Markdown docs (`.md`) now appear in the map and graph, linked to the code they reference: a relative link, or a code span naming one function or type declared in exactly one file.
-- `docker-compose.yml` (and `compose.yml`, override files) are linked to the services they build; a `depends_on` between two local services becomes an edge in the graph.
-
-## 0.0.5
-
-- New Marketplace page: screenshots, feature tour, language table and privacy summary.
-- More search keywords and categories.
-
-## 0.0.4
-
-- Show Flow no longer waits for the whole workspace to be read: the diagram appears at once, and calls into other files are linked as soon as the workspace is indexed (Trace Calls waits, with a cancel button).
-- **Show Flow** with the cursor inside a function now draws that function; selecting a function's name or whole body does too.
-- Functions without a name (Express routes, React hooks, test bodies, lambdas, Ruby blocks, PHP closures) now have flows.
-- Cursor on a comment, decorator or `export`/`async` line above a function finds that function.
-- React components and multi-line `return (` show what is returned; Python `elif`/`else` branches are all drawn; Trace Calls works in Python and Ruby.
-- Lua and Zig work; Dart method bodies, C#/Kotlin/Swift accessors, initializers and destructors are found.
-- Very large files (15,000 lines tested) open quickly; the file overview shows the first 60 functions.
-- A warning appears when the code does not parse; a file outside the workspace no longer reads its whole folder; Python virtualenvs are skipped.
-- The graph glides and fades smoothly, and its labels no longer overlap.
-
-## 0.0.3
-
-- Cursor on a modifier or decorator line (`export`, `async`, `@Get()`) finds the function; "no function" is now a visible warning.
-
-## 0.0.1
-
-- First release: Show Flow, Show Flow of This Function, Trace Calls, Map and Graph, for 19 languages.
+- 基于 Tracer 0.0.8，保留函数图、调用追踪、工程地图、依赖图和图文件编辑。
+- 移除三维视图、架构决策记录和覆盖率导入。
+- 命令、视图、设置和磁盘缓存独立命名。两种图文件的专用编辑器改为手动选择。
+- 暂只支持受信任的本地工作区，尚未完成公开发布验证。

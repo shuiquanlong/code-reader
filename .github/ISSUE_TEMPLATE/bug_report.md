@@ -1,16 +1,16 @@
 ---
-name: Bug report
-about: Show Flow, Trace Calls, Map or Graph did not do what you expected
+name: Code Reader bug report
+about: Report a problem with navigation, flow diagrams or walkthroughs
 ---
 
-**Command** (Show Flow / Show Flow of This Function / Trace Calls / Open Map / Graph):
+Please use a small, original example. Remove private project details and local paths. For security reports, follow SECURITY.md.
 
-**Language and file type:**
+**Code Reader version, VS Code version and OS**
 
-**Where the cursor was** (a function name, a comment above it, a selection…):
+**Language mode, file extension and workspace trust**
 
-**What happened** (including any "Tracer: …" message):
+**Minimal code sample and cursor line**
 
-**A small code sample that reproduces it:**
+**Steps to reproduce, including branch choices**
 
-**Tracer version** (Extensions view) and VS Code version:
+**Expected and actual behavior**

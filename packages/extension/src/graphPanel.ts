@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 import * as vscode from "vscode";
-import { applyCoverage, codeGraphSchema, type CodeGraph, type CodeGraphSummary, type FileCoverage } from "@tracer/core";
+import { codeGraphSchema, type CodeGraph, type CodeGraphSummary } from "@tracer/core";
 import type { WorkerMessage } from "./analyzerWorker";
 import { Coalesced } from "./coalesce";
 import type { Status } from "./diagramEditor";
@@ -11,21 +11,6 @@ import { webviewHtml, webviewOptions } from "./webview";
 import { exportFile, listDiagrams, openSource } from "./workspace";
 
 const noopProgress: vscode.Progress<{ message?: string; increment?: number }> = { report: () => undefined };
-
-type OpenPanel = { folderName: string; get: () => CodeGraph; set: (g: CodeGraph) => void };
-/** Every currently open Map/Graph panel, keyed by its folder's URI string. Lets a separate command (loading
- * a coverage report) reach an already-open panel without either side needing a direct reference to the other. */
-const openPanels = new Map<string, OpenPanel>();
-
-/** Merges a loaded coverage report into every open Map/Graph panel and pushes the update live (same path a
- * file-change refresh uses). Returns per-panel match counts so the caller can tell the user what landed. */
-export function applyCoverageToOpenPanels(coverage: readonly FileCoverage[]): { folderName: string; matched: number; unmatched: number }[] {
-  return [...openPanels.values()].map((p) => {
-    const r = applyCoverage(p.get(), coverage);
-    p.set(r.graph);
-    return { folderName: p.folderName, matched: r.matched, unmatched: r.unmatched };
-  });
-}
 
 type Reply = WorkerMessage;
 
@@ -69,13 +54,12 @@ function analyze(
 }
 
 /**
- * "Tracer: Open Graph": analyzes `target` (a folder from the explorer menu) or the first workspace folder
+ * "Code Reader: Open Graph": analyzes `target` (a folder from the explorer menu) or the first workspace folder
  * in a worker thread (with progress), reports warnings, and shows the graph. Resolves to the summary (used by
  * tests), or undefined if there was nothing to analyze or the user cancelled.
  *
  * `statuses` (keyed by the analyzed folder's URI string, like the flow/diagram editors' own status map) gets
- * `nodeCount` set after the initial analysis and again after every live refresh; integration tests use it to
- * observe a background refresh without a handle to the webview itself.
+ * a receipt from the map component or the graph layout worker on initial load and after live refresh.
  */
 export async function openGraphView(
   context: vscode.ExtensionContext,
@@ -87,25 +71,25 @@ export async function openGraphView(
   const first = vscode.workspace.workspaceFolders?.[0];
   const folder = target ? { uri: target, name: target.path.slice(target.path.lastIndexOf("/") + 1) } : first;
   if (!folder) {
-    void vscode.window.showErrorMessage("Tracer: open a folder first. The graph is built from the first workspace folder.");
+    void vscode.window.showErrorMessage("Code Reader: open a folder first. The graph is built from the first workspace folder.");
     return undefined;
   }
   if (folder.uri.scheme !== "file") {
-    void vscode.window.showErrorMessage("Tracer: the graph view needs a folder on the local disk.");
+    void vscode.window.showErrorMessage("Code Reader: the graph view needs a folder on the local disk.");
     return undefined;
   }
 
   let result: { graph: CodeGraph; ms: number; parseMs: number };
   try {
     result = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: `Tracer: analyzing ${folder.name}…`, cancellable: true },
+      { location: vscode.ProgressLocation.Notification, title: `Code Reader: analyzing ${folder.name}…`, cancellable: true },
       // Forward slashes, as the analyzer expects. (Not toPosix from @tracer/core/analyzer: importing that
       // entry would pull the TypeScript compiler into extension.js; it belongs in the worker bundle only.)
       (progress, token) => analyze(context.extensionUri, folder.uri.fsPath.split("\\").join("/"), progress, token),
     );
   } catch (e) {
     if (e instanceof vscode.CancellationError) return undefined;
-    void vscode.window.showErrorMessage(`Tracer: analysis failed: ${e instanceof Error ? e.message : String(e)}`);
+    void vscode.window.showErrorMessage(`Code Reader: analysis failed: ${e instanceof Error ? e.message : String(e)}`);
     return undefined;
   }
 
@@ -113,7 +97,6 @@ export async function openGraphView(
   const { ms } = result;
   const s = graph.summary;
   const statusId = folder.uri.toString();
-  statuses.set(statusId, { id: statusId, state: "loaded", nodeCount: graph.nodes.length });
   output.appendLine(
     `[graph] ${folder.name}: ${s.fileCount} files (+${s.skippedCount} skipped), ${s.edgeCount} imports, ` +
       `${s.unresolvedCount} unresolved, ${s.externalCount} external, ${s.assetCount} assets, ${s.cycleCount} cycles, ${ms} ms`,
@@ -122,11 +105,11 @@ export async function openGraphView(
   for (const w of s.warnings) output.appendLine(`  warning: ${w}`);
   if (s.warnings.length) {
     void vscode.window
-      .showWarningMessage(`Tracer: ${s.warnings.length} warning(s) while analyzing ${folder.name}.`, "Show details")
+      .showWarningMessage(`Code Reader: ${s.warnings.length} warning(s) while analyzing ${folder.name}.`, "Show details")
       .then((choice) => choice && output.show(true));
   }
 
-  const panel = vscode.window.createWebviewPanel("tracer.graph", `${view === "map" ? "Map" : "Graph"}: ${folder.name}`, vscode.ViewColumn.Active, {
+  const panel = vscode.window.createWebviewPanel("codeReader.graph", `${view === "map" ? "Map" : "Graph"}: ${folder.name}`, vscode.ViewColumn.Active, {
     ...webviewOptions(context.extensionUri),
     retainContextWhenHidden: true, // keeps the layout when the tab is in the background
   });
@@ -143,7 +126,10 @@ export async function openGraphView(
       openSource: async ({ path, line }) => openSource([folder.uri], path, line),
       exportFile: async (p) => exportFile(p, folder.uri),
       listDiagrams,
-      reportStatus: async () => null,
+      reportStatus: async (status) => {
+        if (status.id === "map" || status.id === "graph") statuses.set(statusId, status);
+        return null;
+      },
       loadDiagram: notInGraph,
       saveDiagram: notInGraph,
       applyEdit: notInGraph,
@@ -156,16 +142,14 @@ export async function openGraphView(
   const setGraph = (g: CodeGraph) => {
     graph = g;
     server.emit({ kind: "event", type: "graphUpdated", graph });
-    statuses.set(statusId, { id: statusId, state: "loaded", nodeCount: graph.nodes.length });
   };
-  openPanels.set(statusId, { folderName: folder.name, get: () => graph, set: setGraph });
 
   // Live refresh: a source file changing under `folder` re-analyzes in the background (fast, thanks to the
   // on-disk cache; see @tracer/cli/workspace) and pushes the new graph, so the panel does not go stale until
   // the user remembers to reopen it. Quiet (status-bar) progress, not a notification: this can fire on every save.
   const refreshCts = new vscode.CancellationTokenSource();
   const refresh = new Coalesced(500, () =>
-    vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Tracer: refreshing ${folder.name}…` }, async () => {
+    vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Code Reader: refreshing ${folder.name}…` }, async () => {
       try {
         const r = await analyze(context.extensionUri, folder.uri.fsPath.split("\\").join("/"), noopProgress, refreshCts.token);
         setGraph(r.graph);
@@ -187,7 +171,6 @@ export async function openGraphView(
     refreshCts.dispose();
     for (const d of watcherSubs) d.dispose();
     statuses.delete(statusId);
-    openPanels.delete(statusId);
   });
   return s;
 }

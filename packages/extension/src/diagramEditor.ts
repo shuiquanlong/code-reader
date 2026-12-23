@@ -3,7 +3,6 @@ import { diagramToText, textToDiagram, type Params } from "@tracer/core";
 import { serve } from "./rpc";
 import { currentTheme, onThemeChange } from "./theme";
 import { webviewHtml, webviewOptions } from "./webview";
-import { exportFile, listDiagrams, openSource, workspaceFolders } from "./workspace";
 
 export type Status = Params<"reportStatus">;
 
@@ -13,7 +12,7 @@ export type Status = Params<"reportStatus">;
  * - every change from elsewhere (undo, a text editor, a save from Obsidian on disk) is pushed to the webview.
  */
 export class FlowEditorProvider implements vscode.CustomTextEditorProvider {
-  static readonly viewType = "tracer.flowEditor";
+  static readonly viewType = "codeReader.flowEditor";
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -23,7 +22,10 @@ export class FlowEditorProvider implements vscode.CustomTextEditorProvider {
 
   async resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): Promise<void> {
     const id = document.uri.toString();
-    const folder = vscode.Uri.joinPath(document.uri, "..");
+    if (!vscode.workspace.isTrusted || document.uri.scheme !== "file") {
+      panel.webview.html = "<p>受限模式仅支持单文件代码阅读。Only source reading is available in Restricted Mode.</p>";
+      return;
+    }
     // The text the webview currently shows: changes equal to it are our own edits (or already shown).
     let shown = document.getText();
 
@@ -63,17 +65,6 @@ export class FlowEditorProvider implements vscode.CustomTextEditorProvider {
           await document.save();
           return null;
         },
-        runCommand: async ({ name }) => {
-          await vscode.commands.executeCommand(name);
-          return null;
-        },
-        loadGraph: async () => {
-          throw new Error('Open the graph with "Tracer: Open Graph".');
-        },
-        // Node sources are workspace-relative; diagrams outside a workspace resolve next to the file.
-        openSource: async ({ path, line }) => openSource([...workspaceFolders(), folder], path, line),
-        listDiagrams,
-        exportFile: async (p) => exportFile(p, folder),
         reportStatus: async (status) => {
           this.statuses.set(id, status);
           if (status.state === "error") this.output.appendLine(`[editor] ${vscode.workspace.asRelativePath(document.uri)}: ${status.detail ?? "failed"}`);
@@ -97,19 +88,6 @@ export class FlowEditorProvider implements vscode.CustomTextEditorProvider {
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (e.document === document && e.contentChanges.length) push(document.getText());
       }),
-      // Explicit watcher for saves from outside (e.g. Obsidian). VS Code reloads clean documents by itself;
-      // this makes the canvas follow immediately, and warns instead of overwriting unsaved edits.
-      watchFile(document.uri, async () => {
-        const disk = new TextDecoder().decode(await vscode.workspace.fs.readFile(document.uri));
-        if (disk === document.getText()) return;
-        if (document.isDirty) {
-          void vscode.window.showWarningMessage(
-            `Tracer: ${vscode.workspace.asRelativePath(document.uri)} changed on disk while you have unsaved changes. Save to keep yours, or revert to load the file.`,
-          );
-          return;
-        }
-        push(disk);
-      }),
       onThemeChange((t) => server.emit({ kind: "event", type: "theme", ...t })),
     ];
     panel.onDidDispose(() => {
@@ -118,12 +96,4 @@ export class FlowEditorProvider implements vscode.CustomTextEditorProvider {
       this.statuses.delete(id);
     });
   }
-}
-
-function watchFile(uri: vscode.Uri, onChange: () => Promise<void>): vscode.Disposable {
-  const dir = vscode.Uri.joinPath(uri, "..");
-  const name = uri.path.slice(uri.path.lastIndexOf("/") + 1);
-  const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(dir, name), true, false, true);
-  watcher.onDidChange(() => void onChange().catch(() => undefined));
-  return watcher;
 }

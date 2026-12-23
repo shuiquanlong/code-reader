@@ -1,15 +1,9 @@
-# Security policy
+# Code Reader security
 
-## What Tracer does and does not do
+This repository hosts a development version of Code Reader. The M2 reader analyzes the open editor buffer locally. Workspace scanning, cross-file commands and AI integrations are disabled in this extension build. See [Privacy](PRIVACY.md) for details on the separate development tools.
 
-Tracer reads source files in your workspace and draws diagrams locally. It makes no network requests, uses no AI service, and collects no telemetry. Its webview has no `http(s)` source in its Content-Security-Policy. See "Privacy and permissions" in the extension README.
+## Reporting a security issue
 
-## Reporting a vulnerability
+Use **Security → Report a vulnerability** in [this repository](https://github.com/shuiquanlong/code-reader/security) if private reporting is available. Otherwise, request a private contact channel in an issue without posting reproduction details, private code, credentials, file paths or logs. Include the affected version and a minimal synthetic example in the private report.
 
-Please do not open a public issue for a security problem. Use GitHub's private reporting: **Security → Report a vulnerability** on https://github.com/prasanna-cw/Tracer. Include what you found, how to reproduce it, and the version (Extensions view → Tracer).
-
-You will get a first reply within a few days. Fixes ship as a new Marketplace version and are noted in the changelog.
-
-## Supported versions
-
-Only the latest published version is supported.
+For issues specific to the unmodified upstream project, see [Tracer's security policy](https://github.com/prasanna-cw/Tracer/security/policy).

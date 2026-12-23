@@ -1,0 +1,7 @@
+bool IsReady(int count)
+{
+    if (count < 0)
+    {
+        return false;
+    }
+    return count >

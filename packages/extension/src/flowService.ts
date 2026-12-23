@@ -29,7 +29,7 @@ export type FlowResult =
   | { ok: true; diagram: Diagram; truncated: boolean; root: vscode.Uri; partial: boolean; warning?: string }
   | { ok: false; reason: string; cancelled?: true };
 
-/** Every source extension Tracer reads, for a file watcher glob. Shared with graphPanel's live refresh. */
+/** Every source extension Code Reader reads, for a file watcher glob. Shared with graphPanel's live refresh. */
 export const SOURCE_GLOB = `**/*.{${LANGUAGES.flatMap((l) => l.extensions.map((e) => e.slice(1))).join(",")}}`;
 // Matched against the path inside the workspace, so a workspace that itself lives under `build/` still refreshes.
 export const IGNORED = /(^|[\\/])(node_modules|dist|build|\.git|coverage|target|vendor|__pycache__|\.venv|venv|site-packages|\.tox|\.next|\.nuxt|\.gradle)([\\/]|$)/;
@@ -49,12 +49,16 @@ export class FlowService implements vscode.Disposable {
   private readonly indexes = new Map<string, Promise<Map<string, IndexedFile>>>();
   private readonly ready = new Map<string, Map<string, IndexedFile>>();
   private readonly stale = new Set<string>(); // absolute fs paths changed since the index was built
-  private readonly watcher: vscode.FileSystemWatcher;
+  private watcher?: vscode.FileSystemWatcher;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly output: vscode.OutputChannel,
-  ) {
+  ) {}
+
+  /** The active-buffer reader needs only getEngine(), never a workspace watcher. */
+  private watchIndex() {
+    if (this.watcher) return;
     this.watcher = vscode.workspace.createFileSystemWatcher(SOURCE_GLOB);
     const touch = (uri: vscode.Uri) => !IGNORED.test(vscode.workspace.asRelativePath(uri, false)) && this.stale.add(uri.fsPath);
     this.watcher.onDidChange(touch);
@@ -63,7 +67,7 @@ export class FlowService implements vscode.Disposable {
   }
 
   dispose(): void {
-    this.watcher.dispose();
+    this.watcher?.dispose();
   }
 
   private grammars(): vscode.Uri {
@@ -84,11 +88,12 @@ export class FlowService implements vscode.Disposable {
   }
 
   private build(root: vscode.Uri): Promise<Map<string, IndexedFile>> {
+    this.watchIndex();
     return Promise.resolve(
       vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Window,
-          title: `Tracer: indexing ${root.path.slice(root.path.lastIndexOf("/") + 1)}`,
+          title: `Code Reader: indexing ${root.path.slice(root.path.lastIndexOf("/") + 1)}`,
         },
         () =>
           new Promise<Map<string, IndexedFile>>((resolve, reject) => {
@@ -168,7 +173,7 @@ export class FlowService implements vscode.Disposable {
     if (known) return known;
     const name = root.path.slice(root.path.lastIndexOf("/") + 1);
     const files = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: `Tracer: reading ${name} to trace calls across files…`, cancellable: true },
+      { location: vscode.ProgressLocation.Notification, title: `Code Reader: reading ${name} to trace calls across files…`, cancellable: true },
       (_progress, token) =>
         new Promise<Map<string, IndexedFile> | undefined>((resolve, reject) => {
           token.onCancellationRequested(() => resolve(undefined));
@@ -223,10 +228,10 @@ export class FlowService implements vscode.Disposable {
 }
 
 function unsupported(uri: vscode.Uri): string {
-  if (uri.scheme === "untitled") return "Save the file first, so Tracer knows its language.";
+  if (uri.scheme === "untitled") return "Save the file first, so Code Reader knows its language.";
   const name = uri.path.slice(uri.path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
-  return dot > 0 ? `Tracer cannot read ${name.slice(dot)} files yet.` : `Tracer cannot tell the language of "${name}" (no file extension).`;
+  return dot > 0 ? `Code Reader cannot read ${name.slice(dot)} files yet.` : `Code Reader cannot tell the language of "${name}" (no file extension).`;
 }
 
 /** A file's service when it is new: that of a sibling file in the same folder, else the root's. */

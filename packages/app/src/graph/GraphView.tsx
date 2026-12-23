@@ -76,10 +76,10 @@ export function GraphView({ host, theme }: { host: HostAdapter; theme: string })
   }
   if (!graph) return <div className="empty">Loading graph…</div>;
   if (!graph.nodes.length) return <div className="empty">This graph has no files. Check the --root you analyzed.</div>;
-  return <GraphExplorer graph={graph} theme={theme} onOpenSource={openSource} />;
+  return <GraphExplorer graph={graph} host={host} theme={theme} onOpenSource={openSource} />;
 }
 
-function GraphExplorer({ graph, theme, onOpenSource }: { graph: CodeGraph; theme: string; onOpenSource: (path: string) => void }) {
+function GraphExplorer({ graph, host, theme, onOpenSource }: { graph: CodeGraph; host: HostAdapter; theme: string; onOpenSource: (path: string) => void }) {
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [hideOrphans, setHideOrphans] = useState(false);
   const [hideTests, setHideTests] = useState(false);
@@ -252,6 +252,7 @@ function GraphExplorer({ graph, theme, onOpenSource }: { graph: CodeGraph; theme
       }),
     );
     const worker = new LayoutWorker();
+    let reported = false;
     const e: Engine = { worker, gen: 0, byId, nodes: [], index: new Map(), links: [], tree: null, maxR: 0, fitted: false, placed: false };
     worker.onmessage = (ev: MessageEvent<FromLayout>) => {
       const { gen, positions } = ev.data;
@@ -272,8 +273,15 @@ function GraphExplorer({ graph, theme, onOpenSource }: { graph: CodeGraph; theme
         fit();
       }
       requestDraw();
+      if (!reported && e.nodes.length > 0 && positions.length === e.nodes.length * 2) {
+        reported = true;
+        host.reportStatus?.({ id: "graph", state: "loaded", nodeCount: graph.nodes.length });
+      }
     };
-    worker.onerror = (ev) => console.error("[tracer] layout worker failed:", ev.message);
+    worker.onerror = (ev) => {
+      console.error("[codeReader] layout worker failed:", ev.message);
+      host.reportStatus?.({ id: "graph", state: "error", detail: ev.message });
+    };
     engine.current = e;
     return () => {
       lastPositions.current = new Map(
@@ -282,7 +290,7 @@ function GraphExplorer({ graph, theme, onOpenSource }: { graph: CodeGraph; theme
       worker.terminate();
       engine.current = null;
     };
-  }, [graph, requestDraw, fit]);
+  }, [graph, host, requestDraw, fit]);
 
   // Send visible nodes/links and force settings to the worker; any change re-heats the layout.
   useEffect(() => {
