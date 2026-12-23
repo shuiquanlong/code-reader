@@ -1,4 +1,4 @@
-# Third-party notices for the source repository
+# Third-party notices for Code Reader
 
 ## Code and assets included in Git
 
@@ -8,8 +8,12 @@
 
 ## Dependencies installed during development
 
-Exact versions and package metadata are in [package-lock.json](package-lock.json). Direct dependencies include React and React DOM, React Flow, Dagre, Web Tree-sitter and Zod (MIT), D3 modules (ISC) and TypeScript (Apache-2.0).
+Exact versions and package metadata are in [package-lock.json](package-lock.json). Direct dependencies include React and React DOM, React Flow, Dagre, Web Tree-sitter and Zod (MIT), D3 modules (ISC and BSD-3-Clause) and TypeScript (Apache-2.0).
 
 [VS Code Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft and contributors provides icons used by the UI. The icons are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and the code is under MIT. The project references the published font without editing its glyphs. Names and trademarks belong to their respective owners.
 
-The development build loads parser binaries from `tree-sitter-wasms`, `web-tree-sitter` and the Lua override. The package license of a collection does not establish the license of each grammar. [M2 asset inventory](docs/m2/assets.csv) records file hashes. Review each grammar and all bundled dependencies and include their notices before distributing an extension binary. This source publication does not include a VSIX or a Marketplace release.
+## GitHub release v0.3.0
+
+The [VSIX notices](packages/extension/THIRD_PARTY_NOTICES.txt) include the extension and Webview dependency licenses, the Codicons attribution and license texts, the Web Tree-sitter runtime, and notices for the shipped grammars. The VSIX also carries the original Tracer license. The [M2 asset inventory](docs/m2/assets.csv) records the local test build. The GitHub release keeps the same runtime files and adds distribution documentation.
+
+For the prebuilt parsers, the version references come from the [tree-sitter-wasms 0.1.13 lockfile](https://github.com/Gregoor/tree-sitter-wasms/blob/3e88dc9e36b4e8bf752ce53bea61e4b67282a2bb/pnpm-lock.yaml). TypeScript and TSX share a package. Lua uses the override listed above. The Dart package metadata says ISC while its [license file](https://github.com/UserNobody14/tree-sitter-dart/blob/d4d8f3e337d8be23be27ffc35a0aef972343cd54/LICENSE) contains the MIT text. The notices preserve the upstream file and record that discrepancy. Refresh the notices when changing bundled dependencies, fonts or grammars.

@@ -46,4 +46,6 @@ Windows，VS Code 1.151.1，Node.js 26.14.0。构建、TypeScript、ESLint 及 V
 
 从 [仓库根目录](../../README.md) 完成依赖安装后，运行 `npm run build`、`npm test`、`npm run lint`、`npm run bench:reader`。设置 `VSCODE_EXECUTABLE_PATH` 指向本机编辑器，运行 `npm run test:vscode`。另设 `CODE_READER_RESTRICTED=1` 复测受限工作区。默认使用隔离副本，可选的 `CODE_READER_TEST_FILE` 和 `CODE_READER_TEST_LINES` 仅用于授权的只读源文件。不应把真实路径或工程源码写入仓库。
 
-本地包共 35 个文件，3,426,278 字节。SHA-256 为 `a7ca7441eee739a06700c84ccb04c8a6ec698a83dfabb7289840c452fc6e544c`。逐项核对归档与安装后 dist 文件，19 个语法 WASM、运行时和 MIT 许可与基线一致。未包含测试、源码映射、分析线程或用户工程文件。详见 [包内资产](assets.csv) 与 [相对 M1 的变更清单](changes.csv)。此次仅提供本地试用包。第三方依赖、语法资产、图标、隐私与 Git 历史的发布审查仍须在公开分发前完成。
+本地包共 35 个文件，3,426,278 字节。SHA-256 为 `a7ca7441eee739a06700c84ccb04c8a6ec698a83dfabb7289840c452fc6e544c`。逐项核对归档与安装后 dist 文件，19 个语法 WASM、运行时和 MIT 许可与基线一致。未包含测试、源码映射、分析线程或用户工程文件。详见 [包内资产](assets.csv) 与 [相对 M1 的变更清单](changes.csv)。
+
+以上哈希仅对应 M2 本地验收包。[GitHub v0.3.0](https://github.com/shuiquanlong/code-reader/releases/tag/v0.3.0) 另行打包，补充了安装说明和第三方许可。运行文件保持一致。下载后请以发布页的 [SHA256SUMS.txt](https://github.com/shuiquanlong/code-reader/releases/download/v0.3.0/SHA256SUMS.txt) 为准。
