@@ -87,10 +87,11 @@ describe("HOV01 · current-file static evidence", () => {
     expect(call).toContain("void save(const Packet& p);");
     expect(call).toContain("Store one packet.");
     const sources = doc.build(doc.functions[0]!.key).sources;
-    const card = sources.find(s => s.calls.length === 1)?.summary;
+    const card = sources.find(s => s.calls.length === 1)?.calls[0]?.summary;
     expect(card).toContain("调用点 · save(p)");
     expect(card).toContain("Store one packet.");
-    expect(card).toContain("void handle(const Packet& p)");
+    expect(card).not.toContain("void handle(const Packet& p)");
+    expect(sources[0]?.summary).toContain("void handle(const Packet& p)");
     expect(card).not.toMatch(/调用次数|项目统计|跨文件/);
   });
 
@@ -112,7 +113,7 @@ describe("HOV01 · current-file static evidence", () => {
     expect(card).toContain("多个同名候选");
     expect(card).toContain("read L1");
     expect(card).toContain("read L2");
-    expect(doc.build(doc.functions[0]!.key).sources.find(s => s.calls.length)?.summary).toContain(card);
+    expect(doc.build(doc.functions[0]!.key).sources.find(s => s.calls.length)?.calls[0]?.summary).toContain(card);
   });
 
   it("does not attach a trailing or separated comment to the next declaration", async () => {
@@ -129,7 +130,7 @@ describe("HOV01 · current-file static evidence", () => {
     const comment = '<img src="test"> [click](command:example) **note**';
     const text = `/// ${comment}\nvoid log(const char*);\nvoid f() { log("</span>"); }`;
     const doc = await open(text);
-    const summary = doc.build(doc.functions[0]!.key).sources.find(s => s.calls.length)?.summary;
+    const summary = doc.build(doc.functions[0]!.key).sources.find(s => s.calls.length)?.calls[0]?.summary;
     expect(typeof summary).toBe("string");
     expect(summary).toContain(comment);
     expect(summary).toContain('log("</span>")');
@@ -138,17 +139,115 @@ describe("HOV01 · current-file static evidence", () => {
   it("reports absent declarations without inferring definitions from included headers", async () => {
     const text = '#include "packet.hpp"\nvoid handle(const Packet& p) { save(p); }';
     const doc = await open(text);
-    const card = doc.build(doc.functions[0]!.key).sources.find(s => s.calls.length)?.summary;
+    const card = doc.build(doc.functions[0]!.key).sources.find(s => s.calls.length)?.calls[0]?.summary;
     expect(card).toContain("调用点 · save(p)");
     expect(card).toContain("当前文件未找到匹配声明");
     expect(card).not.toMatch(/同名候选|成员 ·|调用次数/);
     expect(doc.hover?.(text.indexOf("Packet"))).toMatch(/未获取声明|未找到匹配声明/);
     const en = await open(text, "main.cpp", "cpp", true);
     expect(en.hover?.(text.indexOf("Packet"))).toContain("No declaration available");
-    const english = en.build(en.functions[0]!.key).sources.find(s => s.calls.length)?.summary;
-    expect(english).toContain("Current file");
+    const sources = en.build(en.functions[0]!.key).sources;
+    const english = sources.find(s => s.calls.length)?.calls[0]?.summary;
+    expect(sources[0]?.summary).toContain("Current file");
     expect(english).toContain("Call site · save(p)");
     expect(english).toContain("No matching declaration in this file");
     expect(english).not.toContain("当前文件");
+  });
+});
+
+describe("A01 · panel definitions are restricted to actual function entries", () => {
+  it("documents usage from the signature and Doxygen without exporting any documentation", async () => {
+    const text = [
+      "/** @brief 读取一条报文。",
+      " * @param[in] p 待读报文",
+      " * @param[out] dst 结果存放位置",
+      " * @pre LOCAL_DOC_ONLY",
+      " * @retval false 报文无效",
+      " * @return 其他情况取决于保存结果",
+      " */",
+      "bool read(const Packet& p, int* dst, int limit = 4) {",
+      "  if (!p.valid()) return false;",
+      "  return save(p, dst, limit);",
+      "}",
+    ].join("\r\n");
+    const doc = await open(text);
+    const flow = doc.build(doc.functions[0]!.key);
+    const usage = flow.sources[0]?.usage;
+    expect(usage).toMatchObject({
+      description: "读取一条报文。", pattern: "read(p, dst, limit)", returnType: "bool",
+      parameters: [
+        { declaration: "const Packet& p", doc: "[in] 待读报文" },
+        { declaration: "int* dst", doc: "[out] 结果存放位置" },
+        { declaration: "int limit = 4", example: "L10  return save(p, dst, limit);" },
+      ],
+      notes: ["@pre LOCAL_DOC_ONLY"], returns: ["false 报文无效", "其他情况取决于保存结果"],
+      calls: ["p.valid()", "save(p, dst, limit)"],
+    });
+    expect(usage?.exits[0]).toContain("!p.valid() 为真 → return false;");
+    expect(JSON.stringify(flow.summaryPlan?.(0))).not.toMatch(/LOCAL_DOC_ONLY|待读报文|同名片段/);
+    expect(flow.sources.filter(s => s.usage)).toHaveLength(1);
+  });
+
+  it("retains local guidance for paged functions without attributing a nested return to the caller", async () => {
+    const body = Array.from({ length: 140 }, (_, i) => "use(" + i + ");").join("\n");
+    const doc = await open("int run(int id) { auto task = [](){return innerOnly();};\n" + body + "\nreturn id; }");
+    const flow = doc.build(doc.functions[0]!.key);
+    expect(flow.pages?.count).toBeGreaterThan(1);
+    const usage = flow.pages?.get(0).sources[0]?.usage;
+    expect(usage?.pattern).toBe("run(id)");
+    expect(usage?.exits).toEqual(["L142  return id;"]);
+    expect(usage?.partial).toBe(true);
+    expect(JSON.stringify(usage)).not.toMatch(/innerOnly/);
+    expect(flow.pages?.get(1).sources.some(s => s.usage)).toBe(false);
+    expect(flow.summaryPlan?.(0).complete).toBe(false);
+  });
+
+  it("handles C void lists, callbacks, missing parameter names, constructors and trailing return types", async () => {
+    const c = await open("void run(void) {} int apply(int (*cb)(int), int n) { return cb(n); }", "test.c", "c");
+    expect(c.build(c.functions[0]!.key).sources[0]?.usage).toMatchObject({ pattern: "run()", parameters: [], returnType: "void" });
+    expect(c.build(c.functions[1]!.key).sources[0]?.usage?.pattern).toBe("apply(cb, n)");
+    const cpp = await open("class C { C(int x) {} }; void use(int) {} auto two = [](int n) -> long {return 2*n;};");
+    const entries = cpp.functions.map(f => cpp.build(f.key).sources[0]?.usage);
+    expect(entries[0]?.pattern).toBeUndefined();
+    expect(entries[1]?.pattern).toBeUndefined();
+    expect(entries[2]).toMatchObject({ pattern: "two(n)", returnType: "long" });
+  });
+
+  it("offers caller guidance without guessing whether a pointer is nullable or a reference is an output", async () => {
+    const doc = await open("int read(std::string_view s, bool flag, int *count, int& x, const Packet& p) { return x; }");
+    const guide = doc.build(doc.functions[0]!.key).sources[0]?.usage;
+    expect(guide?.parameters.map(p => p.hint)).toEqual([
+      expect.stringContaining("字符数据"), expect.stringContaining("true 或 false"), expect.stringContaining("是否允许为空"),
+      expect.stringContaining("左值"), expect.stringContaining("常量引用"),
+    ]);
+    expect(guide?.description).toBeUndefined();
+  });
+
+  it("keeps call evidence separate from the panel, including selections starting at the declaration", async () => {
+    const text = "/// Count items.\nint f(int x) { int a = 0; ++a; if (x) save(a); return a; }";
+    const doc = await open(text);
+    const fn = doc.functions[0]!;
+    const flow = doc.build(fn.key);
+    expect(flow.sources.filter(s => s.summary).map(s => s.nodeId)).toEqual(["n1"]);
+    expect(flow.sources[0]?.summary).toContain("Count items.");
+    expect(flow.sources[0]?.summary).not.toContain("save(a)");
+    const selected = doc.build(fn.key, { start: fn.start, end: fn.end });
+    expect(selected.sources.every(s => !Object.hasOwn(s, "summary"))).toBe(true);
+    expect(selected.sources.every(s => !s.usage)).toBe(true);
+    expect(selected.sources.flatMap(s => s.calls)[0]?.summary).toContain("save(a)");
+  });
+
+  it("uses the exact lambda signature and line span without including the enclosing or nested body", async () => {
+    const text = "void outer() {\n auto twice = [](int x) -> int {\n   return dbl(x);\n };\n}";
+    const doc = await open(text);
+    const lambda = doc.functionAt(text.indexOf("dbl"))!;
+    const flow = doc.build(lambda.key);
+    expect(flow.sources[0]?.summary).toContain("Lambda · L2–4\n[](int x) -> int\n无前导注释");
+    expect(flow.sources[0]?.summary).not.toMatch(/outer|dbl/);
+    expect(flow.sources[1]?.summary).toBeUndefined();
+    const nested = await open("void f(){ auto x=[z=[](){ return hidden(); }](){ return z(); }; }");
+    const entry = nested.build(nested.functions[1]!.key).sources[0]?.summary;
+    expect(entry).toContain("Lambda");
+    expect(entry).not.toContain("hidden");
   });
 });

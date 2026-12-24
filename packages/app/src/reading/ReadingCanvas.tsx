@@ -1,12 +1,13 @@
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Background, ReactFlow, type EdgeProps, type EdgeTypes, type ReactFlowInstance, type Viewport } from "@xyflow/react";
-import type { Diagram, ReadingFocus, ReadingSnapshot, WalkState } from "@tracer/core";
+import type { AiItem, Diagram, ReadingFocus, ReadingSnapshot, WalkState } from "@tracer/core";
 import { EdgeMarkers, DiagramEdgeView } from "../canvas/DiagramEdge";
 import { toFlowEdges, type FlowEdge } from "../canvas/toFlow";
 import type { VSCodeHost } from "../host/VSCodeHost";
 import { IconButton } from "../ui/Icon";
 import { ReadingActions, readerNodes, type ReaderNode } from "./ReadingCard";
 import { edgeLabel, Labels } from "./labels";
+import { anchorViewport, indexSummaries, NO_SUMMARIES, summaryLayout } from "./summary";
 import { canvasArea, initialViewport, onResize, panIntoView, stampOf, type Size, type ViewHistory } from "./state";
 
 type Instance = ReactFlowInstance<ReaderNode, FlowEdge>;
@@ -18,6 +19,7 @@ type GraphProps = {
   viewport: Viewport;
   ready: (flow: Instance) => void;
   moved: (view: Viewport) => void;
+  hold: (diagram: Diagram) => void;
   clearSelection: () => void;
 };
 
@@ -31,8 +33,8 @@ function ReadingEdge(props: EdgeProps<FlowEdge>) {
 
 const edgeTypes: EdgeTypes = { diagram: ReadingEdge };
 
-// No focus, selection or playback state in the graph inputs. Layout comes from the host.
-const Graph = memo(function Graph({ diagram, sources, page, language, viewport, ready, moved, clearSelection }: GraphProps) {
+// No focus, selection, playback or AI progress in the graph inputs.
+const Graph = memo(function Graph({ diagram, sources, page, language, viewport, ready, moved, hold, clearSelection }: GraphProps) {
   const nodes = useMemo<ReaderNode[]>(() => {
     const byId = new Map(sources.map(s => [s.nodeId, s]));
     const links = new Map(page?.links.map(link => [link.nodeId, link.index]));
@@ -52,6 +54,7 @@ const Graph = memo(function Graph({ diagram, sources, page, language, viewport, 
       nodesFocusable={false} edgesFocusable={false} autoPanOnNodeFocus={false}
       deleteKeyCode={null} zoomOnDoubleClick={false} minZoom={0.1} maxZoom={2.5}
       defaultViewport={viewport} onInit={ready} onPaneClick={clearSelection}
+      onMoveStart={event => { if (event) hold(diagram); }}
       onMoveEnd={(_, view) => moved(view)}
     >
       <EdgeMarkers />
@@ -64,6 +67,7 @@ type Props = {
   host: VSCodeHost;
   snapshot: ReadingSnapshot;
   diagram: Diagram;
+  items: readonly AiItem[];
   cursor: ReadingFocus | null;
   walk: WalkState | null;
   followWalk: boolean;
@@ -73,9 +77,15 @@ type Props = {
 };
 
 /** Mounted per document version and function. Only off-screen cursor targets change the viewport. */
-export function ReadingCanvas({ host, snapshot, diagram, cursor, reveal, history, walk, followWalk, changePage }: Props) {
+export function ReadingCanvas({ host, snapshot, diagram: base, items, cursor, reveal, history, walk, followWalk, changePage }: Props) {
   const { viewKey, documentVersion } = snapshot;
   const t = useContext(Labels);
+  const summaries = useMemo(() => indexSummaries(items, snapshot.sources), [items, snapshot.sources]);
+  const projected = useMemo(() => summaryLayout(base, summaries), [base, summaries]);
+  // Defer geometry changes during a gesture. Hidden or revoked text disappears immediately.
+  const [held, setHeld] = useState<Diagram>();
+  const diagram = held ?? projected;
+  const previous = useRef(diagram);
   const targetId = followWalk && walk ? walk.nodeId : cursor?.nodeId;
   const [prior] = useState(() => history.get(viewKey, documentVersion));
   const [selected, setSelected] = useState(() =>
@@ -105,6 +115,7 @@ export function ReadingCanvas({ host, snapshot, diagram, cursor, reveal, history
   }, [diagram, viewport, history, targetId]);
 
   const remember = useCallback((view: Viewport) => {
+    setHeld(undefined);
     setZoom(view.zoom);
     history.save(viewKey, documentVersion, view, selected);
   }, [viewKey, documentVersion, history, selected]);
@@ -142,9 +153,23 @@ export function ReadingCanvas({ host, snapshot, diagram, cursor, reveal, history
   }, [flow]);
 
   useLayoutEffect(() => {
+    const before = previous.current;
+    if (before === diagram) return;
+    previous.current = diagram;
+    focused.current = diagram.nodes.find(n => n.id === targetId);
+    if (!flow) return;
+    const view = flow.getViewport();
+    const next = anchorViewport(before, diagram, view, targetId ?? selected ?? undefined);
+    if (next !== view) {
+      void flow.setViewport(next);
+      history.save(viewKey, documentVersion, next, selected);
+    }
+  }, [diagram, flow, targetId, selected, history, viewKey, documentVersion]);
+
+  useLayoutEffect(() => {
     if (!flow || !area.current) return;
     const view = flow.getViewport();
-    const target = diagram.nodes.find(n => n.id === targetId);
+    const target = previous.current.nodes.find(n => n.id === targetId);
     focused.current = target;
     if (target) {
       const size: Size = { width: area.current.clientWidth, height: area.current.clientHeight };
@@ -158,15 +183,16 @@ export function ReadingCanvas({ host, snapshot, diagram, cursor, reveal, history
       }).catch(() => undefined);
     });
     return () => cancelAnimationFrame(frame);
-  }, [cursor, diagram, flow, history, host, snapshot, viewKey, targetId, followWalk]);
+  }, [cursor, flow, history, host, snapshot, viewKey, targetId, followWalk]);
 
   return (
     <div className="reader-canvas" ref={area}>
       {viewport && (
-        <ReadingActions.Provider value={{ cursor, selected, walk, followWalk, changePage, reveal: reveal ? select : undefined }}>
+        <ReadingActions.Provider value={{ cursor, selected, walk, followWalk, changePage, reveal: reveal ? select : undefined,
+          summaries: diagram === projected ? summaries : NO_SUMMARIES }}>
           <Incoming.Provider value={walk?.viaEdgeId}>
             <Graph diagram={diagram} sources={snapshot.sources} page={snapshot.page} language={snapshot.language}
-              viewport={viewport} moved={remember} ready={ready} clearSelection={clearSelection} />
+              viewport={viewport} moved={remember} hold={setHeld} ready={ready} clearSelection={clearSelection} />
           </Incoming.Provider>
         </ReadingActions.Provider>
       )}

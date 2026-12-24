@@ -7,12 +7,19 @@ import { type SemanticFlow } from "./control";
 import { buildCFlow } from "./cFlow";
 import { flowPages } from "./flowPages";
 import { fileSummaries, cName, type ReadingSymbol } from "./symbolSummary";
+import { buildSummaryPlan, type SummaryPlan } from "./summaryPlan";
+import { entryUsage } from "./entryUsage";
 import { functionFlow } from "./flow";
 import { languageById, languageForPath, type LanguageSpec } from "./languages";
 import { intervalLookup, SourceMapBuilder } from "./sourceMap";
 
 export type ReadingFunction = { key: string; name: string; start: number; end: number; line: number };
-export type ReadingFlow = { diagram: Diagram; sources: NodeSourceSpan[]; truncated: boolean; warning?: string; semantic?: SemanticFlow; pages?: ReturnType<typeof flowPages> };
+export type ReadingFlow = {
+  diagram: Diagram; sources: NodeSourceSpan[]; truncated: boolean; warning?: string;
+  semantic?: SemanticFlow; pages?: ReturnType<typeof flowPages>;
+  summaryPlan?(pageIndex: number): SummaryPlan;
+  functionPlan?(): SummaryPlan;
+};
 
 /** Owns exactly one syntax tree for an unmodified editor buffer. Never expose AST nodes to the UI. */
 export interface ReadingDocument {
@@ -97,9 +104,31 @@ export async function createReadingDocument(engine: Engine, path: string, text: 
           const semantic = buildCFlow(spec, item.node, path, text, item.name, selection, english);
           const pages = flowPages(semantic, () => { layouts++; }, english);
           if (pages.count === 1) pages.get(0);
-          for (const source of semantic.sources) source.summary = cards.describe(source);
+          for (const source of semantic.sources) {
+            cards.annotateCalls(source);
+            if (!selection && semantic.steps[source.nodeId]?.kind === "entry") {
+              source.summary = cards.entryDefinition(item.node);
+              source.usage = entryUsage(item.node, item.name, text, semantic, english);
+            }
+          }
           flow = { get diagram() { return pages.get(0).diagram; }, sources: semantic.sources,
             truncated: semantic.truncated, warning: semantic.warning, semantic, pages };
+          // A file-extension fallback is useful for local browsing. Require an
+          // explicit C/C++ editor language before exposing any exportable code.
+          if (!selection && spec.id === languageId) {
+            flow.functionPlan = () => {
+              if (disposed) throw new RangeError("Invalid summary scope");
+              const ids = new Set(semantic.diagram.nodes.map(n => n.id));
+              return buildSummaryPlan(semantic, item.node, text, ids, true);
+            };
+            flow.summaryPlan = pageIndex => {
+              if (disposed || !Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pages.count) {
+                throw new RangeError("Invalid summary page");
+              }
+              const ids = new Set(semantic.diagram.nodes.filter(n => pages.pageFor(n.id) === pageIndex).map(n => n.id));
+              return buildSummaryPlan(semantic, item.node, text, ids, pages.count === 1);
+            };
+          }
         } else {
           const sources = new SourceMapBuilder(spec, text, item.node, item.name);
           const result = functionFlow(spec, item.node, path, () => undefined, sources);

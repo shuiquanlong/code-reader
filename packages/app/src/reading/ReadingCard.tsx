@@ -6,6 +6,9 @@ import { paletteOf } from "../canvas/toFlow";
 import { Icon } from "../ui/Icon";
 import { caption, groupedInitializers, Labels } from "./labels";
 import { callSegments } from "./calls";
+import { SummaryExpand } from "./ReadingSummary";
+import { UsageButton } from "./ReadingUsage";
+import { NO_SUMMARIES, SUMMARY_HEIGHT, summaryHint, type NodeSummaries, type Summaries } from "./summary";
 
 export type ReaderNode = Node<{ node: DiagramNode; source?: NodeSourceSpan; pageIndex?: number }>;
 type Span = NodeSourceSpan["spans"][number];
@@ -15,29 +18,33 @@ type Actions = {
   followWalk: boolean;
   changePage?: (index: number) => void;
   selected: string | null;
+  summaries: Summaries;
   reveal?: (target: ReadingFocus) => void;
 };
 
-export const ReadingActions = createContext<Actions>({ cursor: null, selected: null, walk: null, followWalk: false });
+export const ReadingActions = createContext<Actions>({
+  cursor: null, selected: null, walk: null, followWalk: false, summaries: NO_SUMMARIES,
+});
 
 function SourceText({ span, focus, source }: { span: Span; focus: ReadingFocus | null; source: NodeSourceSpan }) {
   const pieces = useMemo(() => callSegments(span, source.calls), [source, span]);
   const active = focus?.callId && source.calls.find(c => c.callId === focus.callId && c.spanIndex === span.spanIndex);
-  const location = span.text.includes("\n") ? "" : `L${span.line} · `;
   return <>{pieces.map(({ text, start, end, call }) => {
     if (!call) return text;
-    const summary = call.summary ?? span.text.slice(call.start - span.start, Math.min(call.end, call.start + 500) - span.start);
     const selected = active && active.start <= start && end <= active.end;
-    return <span key={start} data-call={call.callId} data-summary={location + summary}>
+    return <span key={start} data-call={call.callId}>
       {selected ? <mark>{text}</mark> : text}
     </span>;
   })}</>;
 }
 
-type CardProps = ReaderNode["data"] & Omit<Actions, "selected"> & { selected: boolean };
+type CardProps = ReaderNode["data"] & Omit<Actions, "selected" | "summaries"> & {
+  selected: boolean;
+  summary?: NodeSummaries;
+};
 
 // The context wrapper filters out unrelated cursor changes before they reach the card or its rows.
-const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, followWalk, pageIndex, changePage }: CardProps) {
+const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, followWalk, pageIndex, changePage, summary }: CardProps) {
   const t = useContext(Labels);
   const spans = source?.spans ?? [];
   const first = spans[0];
@@ -68,31 +75,52 @@ const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, 
   const label = pageIndex !== undefined ? t.jump(pageIndex + 1)
     : node.kind === "start" ? node.title : first?.text ?? node.title;
   const color = node.kind === "end" && node.subtitle === "return" ? "service" : paletteOf(node).family;
+  const definition = node.kind === "start" && pageIndex === undefined ? source?.summary : undefined;
+  const usage = definition ? source?.usage : undefined;
+  const card = summary?.card;
+  const hint = summaryHint(card, definition);
   return (
     <div className={`reader-card cat-${color}`} data-focus={!!cursor} data-selected={selected} data-kind={node.kind}
-      data-walk={!!walk} data-page={pageIndex} data-summary={source?.summary}>
+      data-walk={!!walk} data-page={pageIndex} data-summary={merged ? undefined : hint}>
       <Handles />
       <button className="reader-main nodrag nopan" type="button"
         disabled={pageIndex !== undefined ? !changePage : !reveal || !first}
-        aria-description={source?.summary} title={source?.summary || source?.calls.length ? undefined : merged ? t.locate : label}
+        aria-description={hint} data-summary={merged ? hint : undefined}
         onClick={e => jump(e.target, highlighted ?? first)}>
-        <span className="reader-caption">
+        <span className="reader-caption" data-usage={usage ? true : undefined}>
           <Icon name={icon} />{kind}
           {line && <span className="reader-line">L{line}</span>}
         </span>
         {!merged && <code>{node.kind === "start" || !first || !source
           ? label : <SourceText span={first} focus={cursor} source={source} />}</code>}
       </button>
+      {usage && <UsageButton usage={usage} line={line} item={card} />}
       {merged && source && (
         <div className="reader-rows nowheel nodrag nopan" ref={list}>
-          {spans.map(span => (
-            <button key={span.spanIndex} type="button" disabled={!reveal} aria-current={span === active}
-              data-current={span === highlighted} data-walk={span === step} data-summary={source.summary ?? span.text}
-              onClick={e => jump(e.target, span)}>
-              <span>{span.line}</span>
-              <code><SourceText span={span} focus={cursor} source={source} /></code>
-            </button>
-          ))}
+          {spans.map(span => {
+            const item = summary?.rows.get(span.spanIndex);
+            const rowHint = summaryHint(item);
+            return (
+              <div key={span.spanIndex} className="reader-row" data-summary={rowHint}>
+                <button type="button" className="reader-code-row" disabled={!reveal} aria-current={span === active}
+                  data-current={span === highlighted} data-walk={span === step} aria-description={rowHint}
+                  onClick={e => jump(e.target, span)}>
+                  <span>{span.line}</span>
+                  <code><SourceText span={span} focus={cursor} source={source} /></code>
+                </button>
+                {item && <SummaryExpand item={item} />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {card && (
+        <div className="reader-ai-cell nodrag nopan" style={{ height: SUMMARY_HEIGHT }} data-summary={merged ? hint : undefined}>
+          <button type="button" className="reader-ai-brief" aria-description={hint} disabled={!reveal || !first}
+            onClick={e => jump(e.target, highlighted ?? first)}>
+            <strong>AI</strong><span>{card.brief}</span>
+          </button>
+          <SummaryExpand item={card} />
         </div>
       )}
     </div>
@@ -100,9 +128,10 @@ const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, 
 });
 
 function ReadingNode({ data, id }: NodeProps<ReaderNode>) {
-  const { cursor, selected, reveal, walk, followWalk, changePage } = useContext(ReadingActions);
+  const { cursor, selected, reveal, walk, followWalk, changePage, summaries } = useContext(ReadingActions);
   return <Card {...data} cursor={cursor?.nodeId === id ? cursor : null} selected={selected === id} reveal={reveal}
-    walk={walk?.nodeId === id ? walk : null} followWalk={followWalk && walk?.nodeId === id} changePage={changePage} />;
+    walk={walk?.nodeId === id ? walk : null} followWalk={followWalk && walk?.nodeId === id} changePage={changePage}
+    summary={summaries.get(id)} />;
 }
 
 export const readerNodes: NodeTypes = { reading: ReadingNode };

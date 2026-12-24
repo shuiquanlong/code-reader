@@ -1,5 +1,6 @@
-import type { DiagramNode, HostEvent, ReadingFocus, ReadingSnapshot, ReadingStamp, WalkState } from "@tracer/core";
+import type { DiagramNode, HostEvent, ReadingAi, ReadingFocus, ReadingSnapshot, ReadingStamp, WalkState } from "@tracer/core";
 import type { Viewport } from "@xyflow/react";
+import { sameItems, visibleItems } from "./summary";
 
 export interface ReadingState {
   stamp?: ReadingStamp;
@@ -11,10 +12,12 @@ export interface ReadingState {
   busy: boolean;
   pinned: boolean;
   notice?: string;
+  ai?: ReadingAi;
+  hintRevision: number;
 }
 
 export const initialState: ReadingState = {
-  cursor: null, walk: null, followWalk: false, speed: 1, busy: true, pinned: false,
+  cursor: null, walk: null, followWalk: false, speed: 1, busy: true, pinned: false, hintRevision: 0,
 };
 
 export const stampOf = ({ sessionId, revision, documentVersion }: ReadingStamp): ReadingStamp =>
@@ -29,6 +32,16 @@ export function canNavigate({ busy, snapshot, stamp }: ReadingState): boolean {
 }
 
 export function receive(state: ReadingState, event: HostEvent): ReadingState {
+  if (event.type === "readingAi") {
+    if (!state.snapshot || !canNavigate(state) || !matches(state.snapshot, event) ||
+        state.snapshot.viewKey !== event.viewKey) return state;
+    const ai = event.ai;
+    const changed = !sameItems(visibleItems(state.ai), visibleItems(ai));
+    if (!changed && state.ai && sameItems(state.ai.items, ai.items)) {
+      return { ...state, ai: { ...ai, items: state.ai.items } };
+    }
+    return { ...state, ai, hintRevision: state.hintRevision + Number(changed) };
+  }
   if (event.type === "focusChanged" || event.type === "walkChanged") {
     if (!state.snapshot || !canNavigate(state) || !matches(state.snapshot, event)) return state;
     if (event.type === "walkChanged") {
@@ -48,10 +61,13 @@ export function receive(state: ReadingState, event: HostEvent): ReadingState {
   if (event.type === "readingState") {
     const current = !event.busy && old && matches(old, event);
     return { ...state, stamp, pinned, busy: event.busy, walk: current ? state.walk : null,
+      ai: current ? state.ai : undefined,
       notice: notice ?? (event.busy ? undefined : state.snapshot?.notice) };
   }
   const followWalk = !!event.walk && !!event.diagram?.nodes.some(node => node.id === event.walk?.nodeId);
-  return { stamp, snapshot: event, cursor: event.focus, busy: false, pinned, notice,
+  const { ai, ...base } = event;
+  return { stamp, snapshot: ai ? base : event, cursor: event.focus, busy: false, pinned, notice,
+    ai, hintRevision: state.hintRevision + 1,
     walk: event.walk ?? null, followWalk, speed: event.speed ?? 1 };
 }
 

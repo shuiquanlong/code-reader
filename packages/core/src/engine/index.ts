@@ -2,6 +2,7 @@
 // Kept out of the main entry so the browser bundle never pulls it in unless it asks for it.
 export { Engine, type WasmLoader } from "./engine";
 export { createReadingDocument, type ReadingDocument, type ReadingFlow, type ReadingFunction } from "./readingDocument";
+export type { SummaryPlan, SummaryTarget } from "./summaryPlan";
 export { focusAt } from "./sourceMap";
 export { extractFacts, functionLabel, nameOf, type FileFacts } from "./facts";
 export { LANGUAGES, languageById, languageForPath, type LangId, type LanguageSpec, type TypeKind } from "./languages";

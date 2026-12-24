@@ -3,9 +3,12 @@ import type { ReadingFocus, ThemeName, WalkAction } from "@tracer/core";
 import type { VSCodeHost } from "../host/VSCodeHost";
 import { Icon } from "../ui/Icon";
 import { ReadingCanvas } from "./ReadingCanvas";
+import { ReadingAiToolbar } from "./ReadingAiToolbar";
+import { GuideButton } from "./ReadingUsage";
 import { ReadingHint } from "./ReadingHint";
 import { ReadingPlayer, ReaderPager, type WalkSpeed } from "./ReadingPlayer";
 import { Labels, labels } from "./labels";
+import { visibleItems } from "./summary";
 import { canNavigate, initialState, receive, stampOf, ViewHistory } from "./state";
 import "./reading.css";
 
@@ -20,7 +23,7 @@ export function ReadingView({ host, theme, native = false }: Props) {
   const [state, dispatch] = useReducer(receive, initialState);
   const [history] = useState(() => new ViewHistory());
   const [failure, setFailure] = useState("");
-  const { snapshot, pinned, busy, cursor, notice, stamp, walk, speed, followWalk } = state;
+  const { snapshot, pinned, busy, cursor, notice, stamp, walk, speed, followWalk, ai, hintRevision } = state;
   const root = useRef<HTMLElement>(null);
   const t = labels(snapshot?.language);
   const page = snapshot?.page;
@@ -80,6 +83,8 @@ export function ReadingView({ host, theme, native = false }: Props) {
       .find(s => s.spanIndex === (position.spanIndex ?? 0))?.line;
   }
   const line = sourceLine(cursor);
+  const entry = snapshot?.sources.find(source => source.usage);
+  const guide = enabled && ai?.visible && (ai.guide ?? visibleItems(ai).find(item => item.nodeId === entry?.nodeId));
   const view = JSON.stringify([snapshot?.viewKey, snapshot?.documentVersion]);
   return (
     <Labels.Provider value={t}>
@@ -90,6 +95,7 @@ export function ReadingView({ host, theme, native = false }: Props) {
           <Icon name={diagram ? "symbol-method" : "file-code"} />
           <strong title={snapshot?.title}>{snapshot?.title || t.reader}</strong>
         </div>
+        {snapshot && <ReadingAiToolbar key={snapshot.revision} host={host} snapshot={snapshot} ai={ai} enabled={enabled} />}
         <button type="button" className="reader-pin" aria-pressed={pinned} disabled={!enabled && !pinned}
           title={pinned ? t.unlock : t.lock} onClick={pin}>
           <Icon name={pinned ? "lock" : "target"} />{pinned ? t.locked : t.following}
@@ -101,13 +107,14 @@ export function ReadingView({ host, theme, native = false }: Props) {
           <span>{line ? t.line(line) : diagram ? t.startLine + snapshot.line : t.file}</span>
           {diagram && !showPager && <span>{t.nodes(page?.total ?? diagram.nodes.length)}</span>}
           {diagram && !snapshot.canWalk && <strong className="reader-static">{t.static}</strong>}
+          {guide && <GuideButton key={view} item={guide} usage={entry?.usage} title={snapshot.title} />}
         </div>
       )}
       {showPager && <ReaderPager page={page} changePage={enabled ? changePage : undefined} />}
       {diagram && snapshot ? (
         <>
           <ReadingCanvas key={view} host={host} snapshot={snapshot} diagram={diagram} cursor={cursor}
-            history={history} walk={walk} followWalk={followWalk}
+            history={history} walk={walk} followWalk={followWalk} items={visibleItems(ai)}
             reveal={enabled ? reveal : undefined} changePage={enabled ? changePage : undefined} />
           {snapshot.canWalk && <ReadingPlayer walk={walk} speed={speed} enabled={enabled} cursor={cursor}
             act={act} changeSpeed={changeSpeed} line={sourceLine(walk)} />}
@@ -134,7 +141,7 @@ export function ReadingView({ host, theme, native = false }: Props) {
           <Icon name={busy ? "sync" : "info"} />{failure || notice || t.updating}
         </div>
       )}
-      {enabled && snapshot?.panelHover !== false && <ReadingHint key={view} root={root} />}
+      {enabled && snapshot?.panelHover !== false && <ReadingHint key={hintRevision} root={root} />}
     </main>
     </Labels.Provider>
   );

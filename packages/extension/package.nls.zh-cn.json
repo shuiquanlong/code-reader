@@ -13,7 +13,11 @@
   "reading.reducedMotion": "跟随系统设置，或强制减少动画。",
   "reading.walkthrough.speed": "讲解倍速。默认每步 2.5 秒。",
   "reading.walkthrough.autoPlay": "在信任的工作区自动开始讲解。",
-  "reading.hover.panelEnabled": "显示流程图静态悬停卡。",
+  "reading.ai.mode": "允许在受信任的本地项目中手动调用本机服务或 VS Code 模型，可能消耗额度。关闭时仍可手动复制任务和导入结果。",
+  "reading.ai.legacyConfirmation": "旧版开关已停用。请使用 codeReader.ai.skipConfirmation。新版默认每次确认，勾选新开关后免确认生成。",
+  "reading.ai.skipConfirmation": "免确认生成（全局）。默认关闭，每次发送前需点击「同意并生成」。开启后，在所有受信任的本地项目中手动发起生成、继续、重试或选模型生成时直接发送代码，可能包含未保存的修改并消耗额度。不会自动生成，不影响剪贴板确认。",
+  "reading.ai.excludeGlobs": "额外排除的项目相对路径（gitignore 语法，不支持否定规则）。",
+  "reading.hover.panelEnabled": "悬停时显示函数入口定义和已有的 AI 摘要。",
   "reading.hover.editorEnabled": "启用左侧代码悬停摘要。",
   "reading.trust": "仅支持当前文档阅读。自定义图编辑器需要工作区信任。"
 }

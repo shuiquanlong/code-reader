@@ -89,6 +89,22 @@ export class ReadingSession {
   ) {}
 
   get position() { return this.source; }
+  // The panel never supplies source ranges. Capture the current graph, including
+  // its page, without building any AI payload on the normal cursor path.
+  summaryContext() {
+    const snapshot = this.snapshot;
+    const plan = this.flow?.summaryPlan;
+    if (!snapshot || !this.accepts(snapshot) || !plan || !this.source || !snapshot.diagram ||
+      this.selection || this.pinnedEdit || !this.flow?.semantic || !["c", "cpp"].includes(this.source.language)) return;
+    const steps = this.flow.semantic.steps;
+    const functionPlan = this.flow.functionPlan;
+    const functionEntry = this.flow.semantic.diagram.nodes.find(n => steps[n.id]?.kind === "entry")?.id;
+    return {
+      uri: this.source.uri, snapshot, entry: snapshot.diagram.nodes.find(n => steps[n.id]?.kind === "entry")?.id,
+      functionPlan, functionEntry,
+      plan: () => plan(snapshot.page?.index ?? 0),
+    };
+  }
   get locked() { return this.pinned; }
   status() {
     return { ...this.stats, snapshot: this.snapshot, focus: this.focus, busy: this.busy, pinned: this.pinned, frame: this.frame };

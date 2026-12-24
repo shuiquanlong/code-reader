@@ -24,7 +24,10 @@ export function ReadingHint({ root }: { root: RefObject<HTMLElement> }) {
       if (!(event.target instanceof Element)) return;
       if (event.type === "focusin" && !event.target.matches(":focus-visible")) return;
       const target = event.target.closest<HTMLElement>("[data-summary]");
-      if (!target) return;
+      if (!target) {
+        if (anchor && event.target.closest(".reader-card,.reader-player,.reader-header")) hide();
+        return;
+      }
       if (target === anchor) return window.clearTimeout(closing);
       if (anchor && target.contains(anchor)) return;
       hide();
@@ -42,6 +45,7 @@ export function ReadingHint({ root }: { root: RefObject<HTMLElement> }) {
       closing = window.setTimeout(hide, 160);
     };
     const dismiss = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("dialog")) return;
       if (event.key === "Escape" && anchor) {
         hide();
         event.preventDefault();
@@ -75,7 +79,11 @@ export function ReadingHint({ root }: { root: RefObject<HTMLElement> }) {
   const above = hint.top > window.innerHeight - hint.bottom;
   const offset = Math.min(window.innerHeight * 0.6 - 8, Math.max(8, (above ? window.innerHeight - hint.top : hint.bottom) + 8));
   return (
-    <div className="reader-hint" role="tooltip" style={{ left, [above ? "bottom" : "top"]: offset }}>
+    <div className="reader-hint" role="tooltip" style={{ left, [above ? "bottom" : "top"]: offset }}
+      ref={element => {
+        // Short tips must not intercept clicks on the next node underneath.
+        if (element) element.dataset.scrollable = String(element.scrollHeight > element.clientHeight);
+      }}>
       {hint.text}
     </div>
   );

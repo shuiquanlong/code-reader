@@ -78,6 +78,56 @@ export async function runReadingTests(test: Test, reader: vscode.Uri, api: Readi
     }
   });
 
+  await check("A01 A02 B03 entry-only definition and isolated AI preferences", async () => {
+    const { first } = await start(api, cpp, 19);
+    const s = first.snapshot;
+    const definitions = s.sources.filter(source => source.summary);
+    assert.equal(definitions.length, 1);
+    assert.match(definitions[0]!.summary!, /PacketHandler::handle/);
+    assert.equal(s.diagram?.nodes.find(n => n.id === definitions[0]!.nodeId)?.kind, "start");
+    assert.equal(first.ai?.mode, "off");
+    assert.equal(first.ai?.skipConfirmation, false);
+    assert.equal(first.ai?.phase, vscode.workspace.isTrusted ? "idle" : "unavailable");
+    const { sessionId, revision, documentVersion, viewKey } = s;
+    const request = { sessionId, revision, documentVersion, viewKey, action: "generate" as const };
+    assert.equal(api.ai({ ...request, viewKey: viewKey + "-stale" }), false);
+    if (!vscode.workspace.isTrusted) {
+      assert.equal(api.ai(request), false);
+      for (const action of ["local", "copy", "paste", "file", "copyFailed", "confirmation"] as const) {
+        assert.equal(api.ai({ ...request, action }), false);
+      }
+      return;
+    }
+    await command("codeReader.next");
+    await command("codeReader.next");
+    const before = api.status()!;
+    assert.equal(before.snapshot?.walk?.status, "choice");
+    const config = vscode.workspace.getConfiguration("codeReader");
+    const old = config.inspect<string>("ai.mode")?.globalValue;
+    const skip = config.inspect<boolean>("ai.skipConfirmation")?.globalValue;
+    assert.equal(config.inspect<boolean>("ai.skipConfirmation")?.defaultValue, false);
+    try {
+      await config.update("ai.mode", "manual", vscode.ConfigurationTarget.Global);
+      await until("manual with no model access", () => api.status()?.ai?.mode === "manual" ? true : undefined);
+      await config.update("ai.skipConfirmation", true, vscode.ConfigurationTarget.Global);
+      await until("skip confirmation enabled", () => api.status()?.ai?.skipConfirmation === true ? true : undefined);
+      assert.equal(api.status()?.ai?.authorized, false);
+    } finally {
+      await config.update("ai.skipConfirmation", skip, vscode.ConfigurationTarget.Global);
+      await until("skip confirmation disabled", () => api.status()?.ai?.skipConfirmation === false ? true : undefined);
+      await config.update("ai.mode", old, vscode.ConfigurationTarget.Global);
+    }
+    await until("off without a diagram refresh", () => api.status()?.ai?.mode === "off" ? true : undefined);
+    const after = api.status()!;
+    assert.equal(after.ai?.skipConfirmation, false);
+    assert.equal(after.snapshots, before.snapshots);
+    assert.equal(after.layouts, before.layouts);
+    assert.equal(after.htmlLoads, 1);
+    assert.deepEqual(after.snapshot?.walk, before.snapshot?.walk);
+    await command("codeReader.back");
+    assert.equal(api.status()?.snapshot?.walk?.nodeId, "n1");
+  });
+
   await check("M2 C01 keyboard stepping, reselecting, pause on unsaved edit and undo", async () => {
     const { editor, first } = await start(api, cpp, 19);
     assert.equal(first.snapshot.language, "zh-CN");

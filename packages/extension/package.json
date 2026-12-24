@@ -1,8 +1,8 @@
 {
   "name": "code-reader-local",
-  "displayName": "Code Reader (M2)",
-  "description": "Read C/C++ control flow beside the editor. Walk through branches and loops locally.",
-  "version": "0.3.0",
+  "displayName": "Code Reader",
+  "description": "Read C/C++ flowcharts and generate optional summaries with local models, VS Code providers or manual JSON tasks.",
+  "version": "0.5.4",
   "publisher": "local-dev",
   "license": "MIT",
   "repository": {
@@ -223,6 +223,32 @@
           "scope": "window",
           "description": "%reading.walkthrough.autoPlay%"
         },
+        "codeReader.ai.mode": {
+          "type": "string",
+          "enum": ["off", "manual"],
+          "default": "off",
+          "scope": "application",
+          "description": "%reading.ai.mode%"
+        },
+        "codeReader.ai.confirmBeforeSend": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "deprecationMessage": "%reading.ai.legacyConfirmation%"
+        },
+        "codeReader.ai.skipConfirmation": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "%reading.ai.skipConfirmation%"
+        },
+        "codeReader.ai.excludeGlobs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "description": "%reading.ai.excludeGlobs%"
+        },
         "codeReader.hover.panelEnabled": {
           "type": "boolean",
           "default": true,
@@ -268,7 +294,9 @@
   },
   "dependencies": {
     "@tracer/cli": "*",
-    "@tracer/core": "*"
+    "@tracer/core": "*",
+    "ignore": "5.3.2",
+    "zod": "^4.1.0"
   },
   "devDependencies": {
     "@types/vscode": "1.90.0",
@@ -287,6 +315,10 @@
         "codeReader.walkthrough.speed",
         "codeReader.walkthrough.autoPlay",
         "codeReader.hover.panelEnabled",
+        "codeReader.ai.mode",
+        "codeReader.ai.confirmBeforeSend",
+        "codeReader.ai.skipConfirmation",
+        "codeReader.ai.excludeGlobs",
         "codeReader.hover.editorEnabled"
       ]
     },

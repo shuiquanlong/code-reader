@@ -1,12 +1,12 @@
-# Code Reader · M2 单文件试用版
+# Code Reader · v0.5.4
 
 在 VS Code 内阅读当前 C/C++ 函数。右侧显示流程图和中文静态讲解，左侧用装饰标出当前步骤。推演沿源码控制流移动，不运行程序，不求出变量值。
 
-## 安装 GitHub 试用版
+## 安装与版本
 
-[下载 v0.3.0 安装包](https://github.com/shuiquanlong/code-reader/releases/download/v0.3.0/code-reader-local-0.3.0.vsix) · [版本与校验值](https://github.com/shuiquanlong/code-reader/releases/tag/v0.3.0) · [隐私说明](https://github.com/shuiquanlong/code-reader/blob/v0.3.0/PRIVACY.md)
+**[下载 v0.5.4 安装包](https://github.com/shuiquanlong/code-reader/releases/download/v0.5.4/code-reader-local-0.5.4.vsix)** · [查看版本与校验值](https://github.com/shuiquanlong/code-reader/releases/tag/v0.5.4) · [隐私说明](https://github.com/shuiquanlong/code-reader/blob/v0.5.4/PRIVACY.md)
 
-桌面版 VS Code 1.90 及以上版本可用。打开 **扩展** → **…** → **从 VSIX 安装…**，选择已下载的 `code-reader-local-0.3.0.vsix`。也可在下载目录运行 `code --install-extension ./code-reader-local-0.3.0.vsix`。更新时从 [GitHub Releases](https://github.com/shuiquanlong/code-reader/releases/latest) 下载新包重新安装。
+请使用桌面版 VS Code 1.90 及以上版本，打开 **扩展** → **…** → **从 VSIX 安装…**，选择下载的安装包，按提示重载窗口。更新时按相同步骤操作。模型请求默认关闭，本地阅读无需 Copilot。
 
 ## 走一遍函数
 
@@ -16,11 +16,40 @@
 4. 要只看一段，选中同一函数内的完整语句，运行 **Code Reader: 讲解选区**。用 **返回完整函数** 退出选区。大函数可按段跳转，光标和推演会跟随节点跨段。
 5. 左侧有焦点且推演已启动时，可用 `Ctrl+Alt+Shift+Left/Right` 回退或前进，用 `Ctrl+Alt+Shift+Down` 选分支。画布内可用方向键、Enter 和 Esc。原有 `Alt+Left/Right` 保留。
 
+## 查看定义和可选摘要
+
+在右侧流程图中，悬停**函数入口**可见当前文件的签名、行号和前导注释。函数内的语句、调用和判断不再重复弹出函数定义。未生成摘要时，流程图和静态讲解都可在本地使用。
+
+点击入口的 **使用说明**，或用 Tab 聚焦后按 Enter，打开可滚动的函数用法。支持常见的 Doxygen 参数、返回值和约束注释。没有参数注释时显示同名源码片段，供定位参考。调用写法省略对象与作用域，返回分支只列出源码可见的条件。按 Esc 返回。关闭悬停或 AI 后仍可使用。启用摘要后，可在入口查看 AI 补充说明，也可点顶部的 **函数介绍**。
+
+### 本地模型和手动任务
+
+打开受信任的本地工程，在 C/C++ 函数流程图顶部点 **AI 摘要 ▾**。手动复制不需要 Copilot 登录，直接请求模型需在用户设置中启用 `codeReader.ai.mode = manual`。
+
+- **复制 AI 任务**。检查预览，确认后将提示词和片段复制给任意 AI。复制返回的完整 JSON，再回到原函数点 **粘贴 AI 结果**。也可以点 **导入 JSON 文件**，选择不超过 512 KiB 的本地文件。保留原始 `taskId` 和 `target`，无需手工标记节点。复制不会自动调用模型。注意剪贴板历史和跨设备同步可能保留代码。
+- **补齐结果**。有失败记录时可以 **仅复制失败项**。部分导入后再次复制只选缺少结果的目标。一次任务最多 160 个目标，代码数据上限 48,000 字节。重新复制、修改代码、清除结果或关闭面板后，旧任务失效。不要在等待结果时重新复制。
+- **本地模型**。先启动 [Ollama](https://docs.ollama.com/api/chat) 并准备聊天模型，或在 [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) 启动本机服务。默认端口分别为 11434 和 1234。也能指定本机 OpenAI 兼容端口。仅连接 `127.0.0.1`，不附带 API 密钥。插件不安装或下载模型。请确认服务不会把请求转发到外部。
+- **更换模型 · VS Code**。列表来自 VS Code 对扩展公开的模型，可能包括 Copilot 和第三方提供商。聊天面板中可见的模型不一定允许其他扩展调用。
+
+**免确认生成（全局）** 默认关闭。每次发起生成、继续、重试或重新生成时，先检查预览，再点 **同意并生成**。取消会停止本次请求。
+
+如需跳过这个弹窗，选择 **AI 摘要 ▾ → 免确认生成（全局） → 开启免确认生成**。也可在 VS Code 用户设置中勾选 `codeReader.ai.skipConfirmation`。开启后，所有受信任的本地项目都会跳过发送预览，仍需手动发起操作。再次点击菜单可关闭。旧版的 `codeReader.ai.confirmBeforeSend` 已停用，升级后需重新选择是否免确认。模型服务的权限和剪贴板确认不受影响。
+
+**查看完整函数介绍**。点 **AI 摘要** 后，短函数在同一次请求中生成语句摘要和使用说明。大函数先按每批最多 16 项生成语句摘要，全部通过校验后再请求 1 次汇总。例如 22 项一般分成 16 项和 6 项，最后生成 1 份函数介绍。点顶部的 **函数介绍** 或入口的 **使用说明** 查看主要流程、调用方法、参数、返回值及条件编译差异。模型输出请对照源码核实。
+
+- 每轮最多请求 4 批语句。还有待处理项时点 **继续生成**。分段显示的函数默认只处理当前段，需要覆盖所有分段时选 **AI 摘要 ▾ → 整函数分批生成**。清除本函数摘要可恢复当前段模式。
+- 汇总会使用函数签名、编译条件和各批次通过校验的语句简述，可能消耗额度。手动发起时可能包含未保存的修改。汇总失败或取消后点 **重试函数介绍** 即可复用已有语句摘要。
+- 支持 `#if`、`#ifdef`、`#ifndef`、`#elif`、`#else`、`#endif` 与嵌套分支。使用说明结合宏条件描述不同构建的行为。分析被截断、存在未覆盖代码或仍有语句失败时，保留可用的语句摘要。
+
+**部分摘要失败时**，打开 **AI 摘要 ▾** 可查看已生成和失败的数量。例如 8 项中 7 项有效，点 **重试 1 项** 只会补发失败的目标。尚未请求的批次可点 **继续生成**。如果模型返回的整批 JSON 无法解析，需重试该批。插件不会自动重试。
+
+扩展会检查项目内的 `.gitignore`、`codeReader.ai.excludeGlobs` 和常见敏感信息。筛查可能遗漏，请自行核对。受限或远程工作区不开放这些操作。代码交给外部服务可能消耗额度和离开本机。失败时不会自动改用其他服务。
+
 ## 设置和限制
 
-- `codeReader.language` 默认中文，可选 `en` 或 `auto`。`codeReader.reducedMotion` 可选 `on`。右侧悬停默认开启，左侧需启用 `codeReader.hover.editorEnabled`。
+- `codeReader.language` 默认中文，可选 `en` 或 `auto`。`codeReader.reducedMotion` 可选 `on`。右侧悬停默认开启，关闭 `codeReader.hover.panelEnabled` 后仍可手动展开摘要全文。左侧需启用 `codeReader.hover.editorEnabled`。
 - 默认手动启动，每步 2.5 秒，支持 0.5、1、1.5、2 倍速。循环第 3 轮或累计 100 步会触发保护，可退出或回退。缺失声明、宏条件、异常候选和协程等待点都有静态分析局限。
 - 同屏最多 120 个节点。单文件限制 4 MiB，单函数语义分析有 5,000 个节点和 3 秒等预算。出现分析不完整提示时，只能依据已覆盖部分阅读。
-- 仅 C 和 C++ 验证了本版推演。其他语言保留基础阅读入口。扩展不启用工程索引、跨文件跳转、AI、工作区源码缓存或遥测。受限模式下仅开放当前文档阅读。信任模式下可在 **重新打开编辑器的方式** 中选用独立图编辑器，不接管默认图文件关联。
-- 扩展标识为 `local-dev.code-reader-local`。仅通过 GitHub Releases 分发。随附许可与署名见安装目录中的 `THIRD_PARTY_NOTICES.txt`。
+- C 和 C++ 支持推演与可选摘要。其他语言保留基础阅读入口。扩展不启用工程索引、跨文件跳转、持久化源码缓存或遥测。受限模式下仅开放当前文档阅读。信任模式下可在 **重新打开编辑器的方式** 中选用独立图编辑器，不接管默认图文件关联。
+- 扩展标识为 `local-dev.code-reader-local`。随附许可与署名见安装目录中的 `THIRD_PARTY_NOTICES.txt`。
 - 本地派生自 [Tracer 0.0.8](https://github.com/prasanna-cw/Tracer/tree/f1da9dd6d9597a49db739b6ec5e9f0230cdea11e)，保留其 MIT 声明。感谢 [Visor](https://github.com/sidhant-sriv/visor) 提供交互思路，未引入其源码或资源。

@@ -2,6 +2,24 @@ import { createContext } from "react";
 import type { DiagramNode } from "@tracer/core";
 
 const zh = {
+  usage: {
+    button: "使用说明", title: "函数使用说明", local: "当前文件", pattern: "调用写法",
+    patternHint: "用实际参数替换形参名。示意省略对象和作用域。",
+    params: "参数", empty: "签名未列出参数", occurrence: "同名片段", returns: "返回值与退出分支",
+    notes: "调用约束与备注", calls: "源码中的调用", partial: "仅列出部分源码信息，请结合函数定义核对。",
+    ai: "AI 补充说明", source: "源码注释", unknown: "源码没有说明用途，可结合下方片段判断。",
+  },
+  ai: {
+    generate: "AI 摘要", page: "本段摘要", menu: "摘要选项", cancel: "取消", busy: "处理中",
+    whole: "整函数分批生成", synthesizing: "汇总函数介绍", retryGuide: "重试函数介绍", guide: "函数介绍",
+    confirmation: "免确认生成（全局）", on: "已开启", off: "已关闭", direct: "将直接发送代码，不再预览",
+    local: "本地模型…", copy: "复制 AI 任务", copyFailed: "仅复制失败项", paste: "粘贴 AI 结果", file: "导入 JSON 文件…", external: "手动任务",
+    continue: "继续生成", retry: "重试", regenerate: "重新生成", hide: "隐藏摘要", show: "显示摘要",
+    clear: "清除本函数摘要", revoke: "撤销本项目授权", model: "更换模型 · VS Code", close: "关闭",
+    details: "展开 AI 摘要全文", unavailable: "请选择支持的 C/C++ 函数。", failure: "操作未完成，请检查当前阅读视图。",
+    retryCount: (failed: number) => `重试 ${failed} 项`,
+    coverage: (done: number, total: number, failed: number) => `已生成 ${done}/${total} · 失败 ${failed}`,
+  },
   reader: "代码阅读", locked: "已锁定", following: "跟随中", unlock: "取消锁定，继续跟随光标", lock: "锁定当前阅读视图",
   pinFailure: "切换跟随状态失败。", revealFailure: "源码定位失败，请重新选择函数。", actionFailure: "操作失败，请重新选择函数。",
   file: "文件概览", startLine: "起始行 ", symbols: "当前文件的符号", busy: "正在分析代码…",
@@ -21,6 +39,24 @@ const zh = {
 };
 
 const en: typeof zh = {
+  usage: {
+    button: "Usage", title: "Function usage", local: "Current file", pattern: "Call pattern",
+    patternHint: "Replace parameter names with arguments. Object and scope are omitted.",
+    params: "Parameters", empty: "No parameters listed in the signature", occurrence: "Name match", returns: "Returns and exits",
+    notes: "Requirements and notes", calls: "Calls in the source", partial: "Partial source information. Check the definition for details.",
+    ai: "AI explanation", source: "Source comment", unknown: "No documented purpose. See the source excerpts below.",
+  },
+  ai: {
+    generate: "AI summary", page: "Section summary", menu: "Summary options", cancel: "Cancel", busy: "Working",
+    whole: "Summarize all sections", synthesizing: "Writing guide", retryGuide: "Retry guide", guide: "Function guide",
+    confirmation: "Skip confirmation", on: "On", off: "Off", direct: "Sends code without preview",
+    local: "Local model…", copy: "Copy AI task", copyFailed: "Copy failed items only", paste: "Paste AI result", file: "Import JSON file…", external: "Manual task",
+    continue: "Continue", retry: "Retry", regenerate: "Regenerate", hide: "Hide summaries", show: "Show summaries",
+    clear: "Clear function summaries", revoke: "Revoke project consent", model: "Change model", close: "Close",
+    details: "Read full AI summary", unavailable: "Select a supported C/C++ function.", failure: "Action failed. Check the current view.",
+    retryCount: failed => `Retry ${failed} ${failed === 1 ? "item" : "items"}`,
+    coverage: (done, total, failed) => `Generated ${done}/${total} · ${failed} failed`,
+  },
   reader: "Code Reader", locked: "Pinned", following: "Following", unlock: "Unpin and follow cursor", lock: "Pin this view",
   pinFailure: "Could not change pin status.", revealFailure: "Could not locate source. Select the function again.",
   actionFailure: "Action failed. Select the function again.", file: "File overview", startLine: "Starts at line ",

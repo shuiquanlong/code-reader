@@ -30,7 +30,7 @@ export function ReadingPlayer({ walk, speed, enabled, act, changeSpeed, cursor, 
     function keyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("input,select,textarea,[contenteditable=true]")) return;
+      if (target?.closest("input,select,textarea,dialog,.reader-ai,[contenteditable=true]")) return;
       if (event.key === "Escape") {
         act({ type: "stop" });
       } else if (event.key === "ArrowLeft" && walk?.canBack) {

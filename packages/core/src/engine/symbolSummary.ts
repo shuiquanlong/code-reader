@@ -24,16 +24,22 @@ export function cName(node: Node) {
   return undefined;
 }
 
-function leading(node: Node, text: string) {
+/** Stop before a constructor's initializer list or a function-try-block as well as a normal body. */
+export function signatureEnd(node: Node): number | undefined {
+  const boundary = node.namedChildren.find(n => n?.type === "field_initializer_list" || n?.type === "try_statement");
+  return boundary?.startIndex ?? node.childForFieldName("body")?.startIndex;
+}
+
+export function leading(node: Node, text: string, limit = 480) {
   const parts: string[] = [];
   let start = node.startIndex;
-  for (let p = node.previousNamedSibling; p && p.type === "comment" && parts.length < 8; p = p.previousNamedSibling) {
+  for (let p = node.previousNamedSibling; p && p.type === "comment" && parts.length < (limit > 480 ? 48 : 8); p = p.previousNamedSibling) {
     if (!/^[ \t]*(?:\r?\n[ \t]*)?$/.test(text.slice(p.endIndex, start))) break;
     if (text.slice(text.lastIndexOf("\n", p.startIndex - 1) + 1, p.startIndex).trim()) break;
-    parts.unshift(p.text.slice(0, 480).replace(/^\/[*/!]+|\*\/$/g, "").replace(/^\s*\* ?/gm, "").trim());
+    parts.unshift(p.text.slice(0, limit).replace(/\r\n?/g, "\n").replace(/^\/[*/!]+|\*\/$/g, "").replace(/^[ \t]*\* ?/gm, "").trim());
     start = p.startIndex;
   }
-  return parts.join("\n").slice(0, 480);
+  return parts.join("\n").slice(0, limit);
 }
 
 /** File-local evidence only. A spelling match is never presented as overload resolution. */
@@ -48,10 +54,11 @@ export function fileSummaries(root: Node, text: string, en: boolean) {
     const name = type ? n.childForFieldName("name")?.text : cName(n);
     if (!name) continue;
     const body = n.childForFieldName("body");
-    const kind = type ? (en ? "Type" : "类型") : body ? (en ? "Definition" : "函数定义") : (en ? "Declaration" : "函数声明");
+    const kind = type ? (en ? "Type" : "类型") : n.type === "function_definition" ? (en ? "Definition" : "函数定义") : (en ? "Declaration" : "函数声明");
     const base = n.parent?.type === "template_declaration" ? n.parent : n;
     const line = n.startPosition.row + 1;
-    const signature = text.slice(base.startIndex, Math.min(body?.startIndex ?? n.endIndex, base.startIndex + 420)).replace(/\s+/g, " ").trim();
+    const end = n.type === "function_definition" ? signatureEnd(n) : body?.startIndex;
+    const signature = text.slice(base.startIndex, Math.min(end ?? n.endIndex, base.startIndex + 420)).replace(/\s+/g, " ").trim();
     const comment = leading(base, text);
     const info = [(en ? "Current file" : "仅当前文件") + " · " + kind + " · L" + line + "–" + (n.endPosition.row + 1), signature];
     if (type && body) {
@@ -76,17 +83,31 @@ export function fileSummaries(root: Node, text: string, en: boolean) {
       list.slice(0, 5).map(s => s.name + " L" + s.line).join(", ");
     return (en ? "Name match · " : "同名候选 · ") + list[0]?.summary;
   }
-  function describe(source: NodeSourceSpan) {
-    const rows = [];
-    if (source.functionSpan) rows.push(definitions.get(source.functionSpan.start)?.summary);
+  function entryDefinition(fn: Node) {
+    const definition = definitions.get(fn.startIndex);
+    if (definition?.end === fn.endIndex) return definition.summary;
+    const end = signatureEnd(fn);
+    if (end === undefined) return;
+    const lambda = fn.type === "lambda_expression";
+    const kind = lambda ? "Lambda" : en ? "Definition" : "函数定义";
+    // Nested lambda captures and parameter defaults can themselves contain bodies.
+    const nested = fn.descendantsOfType(["lambda_expression", "function_definition"])
+      .find(n => n && n.id !== fn.id && n.startIndex < end);
+    const signature = text.slice(fn.startIndex, Math.min(nested?.startIndex ?? end, fn.startIndex + 420)).replace(/\s+/g, " ").trim();
+    const comment = leading(fn, text);
+    return [
+      (en ? "Current file" : "仅当前文件") + " · " + kind + " · L" + (fn.startPosition.row + 1) + "–" + (fn.endPosition.row + 1),
+      signature + (nested ? "…" : ""),
+      comment ? (en ? "Comment · " : "前导注释 · ") + comment : en ? "No leading comment" : "无前导注释",
+    ].join("\n");
+  }
+  function annotateCalls(source: NodeSourceSpan) {
     for (const call of source.calls) {
       const code = text.slice(call.start, Math.min(call.end, call.start + 180));
       const name = code.split("(")[0]?.trim().match(/[\p{L}\p{N}_]+$/u)?.[0];
       call.summary = (en ? "Call site · " : "调用点 · ") + code + "\n" +
         ((name && candidate(name)) || (en ? "No matching declaration in this file" : "当前文件未找到匹配声明"));
-      if (rows.length < 5) rows.push(call.summary);
     }
-    return rows.filter(Boolean).join("\n\n") || undefined;
   }
   function hover(offset: number) {
     const n = root.descendantForIndex(offset);
@@ -95,5 +116,5 @@ export function fileSummaries(root: Node, text: string, en: boolean) {
       "Current file · " + n.text + " · No declaration available" :
       "仅当前文件 · " + n.text + " · 未获取声明") : undefined);
   }
-  return { symbols, describe, hover };
+  return { symbols, annotateCalls, entryDefinition, hover };
 }
