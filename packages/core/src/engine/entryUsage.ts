@@ -2,6 +2,8 @@ import type { Node } from "web-tree-sitter";
 import type { NodeSourceSpan } from "../protocol/reading";
 import type { SemanticFlow } from "./control";
 import { leading, signatureEnd } from "./symbolSummary";
+import type { LanguageSpec } from "./languages";
+import { portableBody } from "./portableSyntax";
 
 type Usage = NonNullable<NodeSourceSpan["usage"]>;
 const compact = (s: string, n = 160) => {
@@ -75,31 +77,46 @@ function signatureInfo(fn: Node, text: string) {
   return { fields, params, result: result ? compact(result) : undefined };
 }
 
+function portableSignature(fn: Node, spec: LanguageSpec) {
+  const params = fn.childForFieldName("parameters") ??
+    fn.namedChildren.find(n => n && /^(?:formal_parameter_list|parameters|function_value_parameters)$/.test(n.type));
+  const fields = (params?.namedChildren ?? fn.namedChildren.filter(n => n?.type === "parameter"))
+    .filter((c): c is Node => !!c && !c.type.includes("comment") && !c.isMissing && !!c.text.trim());
+  const result = fn.childForFieldName("return_type") ?? fn.childForFieldName("result") ??
+    (["java", "csharp", "zig"].includes(spec.id) && fn.type !== "constructor_declaration" ? fn.childForFieldName("type") : null);
+  return { fields, params, result: result?.text ? compact(result.text) : undefined };
+}
+
 /** Derive a local guide from the full function, even when only the entry page is rendered.
  * No candidate lookup, overload resolution or cross-file assumptions. */
-export function entryUsage(fn: Node, name: string, text: string, flow: SemanticFlow, en: boolean): Usage | undefined {
-  const end = signatureEnd(fn);
+export function entryUsage(fn: Node, name: string, text: string, flow: SemanticFlow, en: boolean, portable?: LanguageSpec): Usage | undefined {
+  const bodyNode = portable && portableBody(portable, fn);
+  const end = portable ? bodyNode?.startIndex : signatureEnd(fn);
   if (end === undefined || end <= fn.startIndex) return;
   const base = fn.parent?.type === "template_declaration" ? fn.parent : fn;
   const docs = documentation(leading(base, text, 4096));
-  const { fields, params, result } = signatureInfo(fn, text);
-  const nested = fn.descendantsOfType(["lambda_expression", "function_definition"])
-    .filter((n): n is Node => !!n && n.id !== fn.id);
+  const { fields, params, result } = portable ? portableSignature(fn, portable) : signatureInfo(fn, text);
+  const scopes = [fn];
+  if (bodyNode && bodyNode.endIndex > fn.endIndex) scopes.push(bodyNode);
+  const nested = scopes.flatMap(scope => scope.descendantsOfType(portable?.functions ?? ["lambda_expression", "function_definition"]))
+    .filter((n): n is Node => !!n?.isNamed && n.id !== fn.id);
   const cut = nested.find(n => n.startIndex < end)?.startIndex;
   const signature = compact(text.slice(base.startIndex, cut ?? end), 1400) + (cut ? "…" : "");
   if (!signature) return;
   const incomplete = !!cut || !!fn.hasError || !!params?.hasError || fields.length > 48;
-  const entries = fields.slice(0, 48).map(field => ({ field, name: parameterName(field) }));
+  const entries = fields.slice(0, 48).map(field => ({ field, name: portable ?
+    (field.childForFieldName("name") ?? field.childForFieldName("pattern") ?? (/identifier$/.test(field.type) ? field : null))?.text
+    : parameterName(field) }));
   const lambda = fn.type === "lambda_expression";
   const simple = /^[\p{L}_][\p{L}\p{N}_]*$/u;
   const callable = name.split("::").at(-1);
-  const canCall = !incomplete && (params || lambda) && (result || lambda) && callable && simple.test(callable)
+  const canCall = !portable && !incomplete && (params || lambda) && (result || lambda) && callable && simple.test(callable)
     && callable !== "main" && entries.every(p => p.name && !p.field.type.startsWith("variadic"));
   const pattern = canCall ? callable + "(" + entries.map(p => p.name).join(", ") + ")" : undefined;
   const parameters: Usage["parameters"] = entries.map(({ field, name }) => {
     const doc = name ? docs.params.get(name) : undefined;
     return { declaration: cut && field.endIndex > cut ? "…" : compact(field.text, 320),
-      doc, hint: doc ? undefined : parameterHint(field, en) };
+      doc, hint: doc || portable ? undefined : parameterHint(field, en) };
   });
 
   const exits: string[] = [], calls: string[] = [];

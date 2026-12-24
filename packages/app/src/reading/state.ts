@@ -1,4 +1,4 @@
-import type { DiagramNode, HostEvent, ReadingAi, ReadingFocus, ReadingSnapshot, ReadingStamp, WalkState } from "@tracer/core";
+import type { DiagramNode, HostEvent, ProjectState, ReadingAi, ReadingFocus, ReadingSnapshot, ReadingStamp, WalkState } from "@tracer/core";
 import type { Viewport } from "@xyflow/react";
 import { sameItems, visibleItems } from "./summary";
 
@@ -13,6 +13,7 @@ export interface ReadingState {
   pinned: boolean;
   notice?: string;
   ai?: ReadingAi;
+  project?: ProjectState;
   hintRevision: number;
 }
 
@@ -32,10 +33,26 @@ export function canNavigate({ busy, snapshot, stamp }: ReadingState): boolean {
 }
 
 export function receive(state: ReadingState, event: HostEvent): ReadingState {
+  if (event.type === "readingProject") {
+    if (!state.snapshot || !canNavigate(state) || !matches(state.snapshot, event) ||
+        state.snapshot.viewKey !== event.viewKey || event.project.generation < (state.project?.generation ?? 0)) return state;
+    // Keep the snapshot and its diagram stable during index progress and project navigation.
+    const { project } = event;
+    if (project.phase === "indexing" && state.project?.phase === "indexing" &&
+        project.generation === state.project.generation) {
+      // Repeated progress reports carry a serialized copy of the same prior graph.
+      return { ...state, project: { ...project, calls: state.project.calls, map: state.project.map,
+        classes: state.project.classes, hints: state.project.hints } };
+    }
+    return { ...state, project };
+  }
   if (event.type === "readingAi") {
     if (!state.snapshot || !canNavigate(state) || !matches(state.snapshot, event) ||
         state.snapshot.viewKey !== event.viewKey) return state;
-    const ai = event.ai;
+    // Scanning can publish progress while the previous diagram stays on screen.
+    const prior = state.ai?.architecture?.report;
+    const ai = prior && event.ai.architecture?.report?.key === prior.key ?
+      { ...event.ai, architecture: { ...event.ai.architecture, report: prior } } : event.ai;
     const changed = !sameItems(visibleItems(state.ai), visibleItems(ai));
     if (!changed && state.ai && sameItems(state.ai.items, ai.items)) {
       return { ...state, ai: { ...ai, items: state.ai.items } };
@@ -67,7 +84,7 @@ export function receive(state: ReadingState, event: HostEvent): ReadingState {
   const followWalk = !!event.walk && !!event.diagram?.nodes.some(node => node.id === event.walk?.nodeId);
   const { ai, ...base } = event;
   return { stamp, snapshot: ai ? base : event, cursor: event.focus, busy: false, pinned, notice,
-    ai, hintRevision: state.hintRevision + 1,
+    ai, project: event.project, hintRevision: state.hintRevision + 1,
     walk: event.walk ?? null, followWalk, speed: event.speed ?? 1 };
 }
 

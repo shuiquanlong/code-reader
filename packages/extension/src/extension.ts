@@ -21,7 +21,7 @@ export function activate(context: vscode.ExtensionContext) {
     output, reader,
     vscode.window.registerCustomEditorProvider(FlowEditorProvider.viewType, new FlowEditorProvider(context, output, statuses)),
     command("startReading", () => reader.start()),
-    command("stopReading", () => reader.dispose()),
+    command("stopReading", () => reader.closePanel()),
     command("readSelection", () => reader.select()),
     command("chooseBranch", () => reader.choose()),
     command("returnToFunction", () => reader.returnToFunction()),

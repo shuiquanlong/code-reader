@@ -186,6 +186,17 @@ describe("independent summary state", () => {
     expect(html).not.toContain("8/8");
   });
 
+  it.each(["flow", "calls", "classes", "map", "architecture"] as const)("uses the top AI entry for %s", tab => {
+    const state: ReadingAi = { ...ai, enhanced: true, items: [], phase: "idle", architecture: { phase: "idle", root: "sample" } };
+    const html = renderToStaticMarkup(<ReadingAiToolbar tab={tab} enabled snapshot={snapshot} ai={state}
+      project={{ phase: "ready", done: 1, generation: 1, total: 1, skipped: 0, back: false,
+        [tab]: { nodes: [{ id: "one", kind: "function", label: "main" }], edges: [], partial: false } }}
+      host={{} as VSCodeHost} />);
+    expect(html).toContain('aria-label="AI 分析"');
+    expect(html).toContain('data-action="analyze"');
+    expect(html).toContain('data-auto="false"');
+  });
+
   it("labels the final request and guide-only retries and exposes a separate multi-section action", () => {
     const render = (state: ReadingAi) => renderToStaticMarkup(
       <ReadingAiToolbar enabled snapshot={snapshot} ai={state} host={{} as VSCodeHost} />,
@@ -204,6 +215,11 @@ describe("independent summary state", () => {
     expect(primaryAction({ ...ai, phase: "error" })).toBe("retry");
     expect(primaryAction({ ...ai, visible: false })).toBe("show");
     expect(primaryAction(ai)).toBe("hide");
+    expect(primaryAction({ ...ai, mode: "hover", phase: "idle", total: 0 })).toBe("generate");
+    expect(menuActions({ ...ai, items: [], outline: {
+      key: "graph", partial: false, origin: "model", edges: [],
+      nodes: [{ id: "a", kind: "step", title: "初始化", nodeId: "x", line: 1, members: ["x"] }],
+    }, phase: "idle" })).toContain("clear");
     expect(menuActions(ai)).toEqual(["local", "model", "copy", "paste", "file", "hide", "regenerate", "clear", "confirmation", "revoke"]);
     expect(menuActions({ ...ai, items: [], mode: "off", phase: "idle", authorized: false })).toEqual(["local", "model", "copy", "paste", "file", "confirmation"]);
     expect(menuActions({ ...ai, phase: "running" })).not.toContain("confirmation");

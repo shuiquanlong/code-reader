@@ -37,6 +37,18 @@ describe("Copilot request boundaries", () => {
     }
   });
 
+  it("schedules all automatic batches once, still respecting both count and byte limits", () => {
+    const plan = example(130);
+    const groups = batches(plan, indices(plan), 6000, "automatic");
+    expect(groups.map(b => b.indices.length)).toEqual([...Array(8).fill(16), 2]);
+    expect(groups.flatMap(b => b.indices)).toEqual(indices(plan));
+    const bytes = Buffer.byteLength(batches(plan, [129])[0]!.input);
+    const tiny = batches(plan, [121, 122, 123, 124, 125, 126], bytes, "automatic");
+    expect(tiny.map(b => b.indices)).toEqual([[121], [122], [123], [124], [125], [126]]);
+    plan.targets[126]!.code = "x".repeat(bytes);
+    expect(() => batches(plan, [121, 126], bytes, "automatic")).toThrow(expect.objectContaining({ reason: "size" }));
+  });
+
   it.each([[0, 0], [0, 2], [-1, 0], [0, 1.5]])("refuses invalid local indices %s and %s", (a, b) => {
     expect(() => batches(example(2), [a, b])).toThrow(invalid);
   });
@@ -177,12 +189,26 @@ describe("Function guide synthesis", () => {
       decodeModel(JSON.stringify({ function: fn, items }), plan, batch, "entry", true);
     const guide = { brief: "Purpose", usage: "Usage text", steps: "Steps text" };
     expect(read(guide).items).toEqual([{ nodeId: "entry", brief: "Purpose", detail: "Usage · Usage text\nFlow · Steps text" }]);
-    expect(() => read(guide, [{ target: "t0", brief: "replace" }])).toThrow(invalid);
-    expect(() => read({ ...guide, steps: "command:bad" })).toThrow(invalid);
-    expect(() => read({ ...guide, example: "<script>x</script>" })).toThrow(invalid);
-    expect(() => read({ brief: "Only" })).toThrow(invalid);
+    expect(read(guide, [{ target: "t0", brief: "replace" }])).toEqual(read(guide));
+    expect(read({ ...guide, steps: "command:bad" }).guideProblem).toMatchObject({ fields: ["steps"], issue: "restricted" });
+    expect(read({ ...guide, example: "<script>x</script>" }).guideProblem).toMatchObject({ fields: ["example"], issue: "restricted" });
+    expect(read({ brief: "Only" }).guideProblem?.fields).toEqual(["usage", "steps"]);
     const conditional: SummaryPlan = { ...plan, boundaries: [{ line: 10, directive: "#endif" }] };
-    expect(() => decodeModel(JSON.stringify({ function: guide }), conditional, batch, "entry", true)).toThrow(invalid);
+    expect(decodeModel(JSON.stringify({ function: guide }), conditional, batch, "entry", true).guideProblem?.fields).toEqual(["conditions"]);
+  });
+
+  it("allows longer CJK steps within the existing wire budget and rejects oversize or unsafe steps", () => {
+    const task = overviewBatch(plan, rows);
+    const read = (steps: string, usage = "读取配置") =>
+      decodeModel(JSON.stringify({ brief: "解析配置", usage, steps }), plan, task, "entry", false);
+    expect(read("步".repeat(640)).guideProblem).toBeUndefined();
+    expect(read("𠮷".repeat(320)).guideProblem).toBeUndefined();
+    for (const steps of ["步".repeat(641), "𠮷".repeat(321)]) {
+      expect(read(steps).guideProblem).toMatchObject({ fields: ["steps"], issue: "length" });
+    }
+    expect(read("步".repeat(400) + "command:bad").guideProblem?.issue).toBe("restricted");
+    expect(read("处理", "字".repeat(321)).guideProblem?.fields).toEqual(["usage"]);
+    expect(prompt({ ...task, correction: { issue: "length", fields: ["steps"] } }, false)).toContain("120 个汉字");
   });
 });
 
@@ -230,7 +256,39 @@ describe("Automatic model replies", () => {
     const full = { ...plan, complete: true };
     const parse = (guide: unknown) => decodeModel(JSON.stringify({ items: rows, function: guide }), full, whole, "entry", false);
     expect(parse(fn).items.at(-1)).toMatchObject({ nodeId: "entry", brief: "调用函数" });
-    expect(parse({ ...fn, usage: "command:bad" }).items).toHaveLength(8);
+    const unsafe = parse({ ...fn, usage: "command:bad" });
+    expect(unsafe.items).toHaveLength(9);
+    expect(unsafe.guideProblem?.fields).toContain("usage");
+    expect(JSON.stringify(unsafe)).not.toContain("command:bad");
+  });
+
+  it("normalizes bounded arrays and common aliases without trusting extra metadata or guessed IDs", () => {
+    const results = rows.map(r => ({ id: r.target, summary: r.brief, explanation: "补充" }));
+    for (const raw of [results, { results }, { summaries: results }, { items: results, extra: "command:bad" }]) {
+      const result = read(raw);
+      expect(result.failed).toEqual([]);
+      expect(result.items[4]).toMatchObject({ nodeId: "internal-4", detail: "补充" });
+      expect(JSON.stringify(result)).not.toContain("command:bad");
+      expect(() => decode(JSON.stringify(raw), plan, batch, "entry", false)).toThrow(invalid);
+    }
+    expect(read([{ ...results[0], target: "t1" }, ...results.slice(1)]).failed).toEqual([0]);
+    expect(read([{ brief: "猜位置" }, ...results.slice(1)]).failed).toEqual([0]);
+  });
+
+  it("accepts guide variants but drops extra rows, unknown keys and potentially executable fields", () => {
+    const full = { ...plan, complete: true };
+    const task = overviewBatch(full, full.targets.map(t => ({ nodeId: t.nodeId, brief: "说明" })));
+    const fn = { purpose: "用途", usage: "调用", flow: "主要流程", params: "参数", sideEffects: "副作用", other: "command:bad" };
+    for (const raw of [fn, { guide: fn }, { functionGuide: fn, items: rows }, { function: fn, info: "ignore", items: null }]) {
+      const result = decodeModel(JSON.stringify(raw), full, task, "entry", false);
+      expect(result.items).toHaveLength(1);
+      expect(result.guideProblem).toBeUndefined();
+      expect(result.items[0]).toMatchObject({ nodeId: "entry", brief: "用途" });
+      expect(result.items[0]?.detail).toContain("参数 · 参数");
+      expect(JSON.stringify(result)).not.toContain("command:bad");
+    }
+    expect(prompt(task, false)).not.toContain('"items"');
+    expect(() => decodeModel(JSON.stringify(fn), plan, task, "entry", false)).toThrow(invalid);
   });
 
   it("accepts one fenced answer, refuses ambiguous, malformed or unbounded envelopes", () => {
@@ -241,7 +299,7 @@ describe("Automatic model replies", () => {
     for (const raw of [json + json, json.slice(0, -1), block + block, json + block, "  "]) {
       expect(() => parse(raw)).toThrow(invalid);
     }
-    for (const value of [{ items: [...rows, ...rows, rows[0]] }, { items: rows, extra: true }, null, []]) {
+    for (const value of [{ items: [...rows, ...rows, rows[0]] }, { items: rows, results: rows }, null, []]) {
       expect(() => read(value)).toThrow(expect.objectContaining({ issue: "schema" }));
     }
   });

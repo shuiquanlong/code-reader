@@ -1,7 +1,9 @@
 // NAV01 runs in a fresh extension host. Only mutate the fixtures copied by suite.ts.
 import * as assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
+import { tmpdir } from "node:os";
+import { previewHeader } from "../../src/reading/projectService";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import * as vscode from "vscode";
@@ -78,6 +80,303 @@ export async function runReadingTests(test: Test, reader: vscode.Uri, api: Readi
     }
   });
 
+  await check("architecture resolves workspace or trust status with no editor open", async () => {
+    await command("workbench.action.closeAllEditors");
+    await command("codeReader.startReading");
+    const state = await until("architecture status in empty reader", () => {
+      const s = api.status();
+      if (s?.ready && s.snapshot && s.ai && s.ai.architecture?.phase !== "loading") return s;
+    });
+    assert.ok(state.ai?.architecture, "Desktop extension storage must enable the architecture service");
+    const { sessionId, documentVersion, revision, viewKey } = state.snapshot!;
+    assert.equal(documentVersion, 0);
+    const stamp = { sessionId, documentVersion, revision, viewKey };
+    assert.equal(api.ai({ ...stamp, action: "generate" }), false);
+    if (!vscode.workspace.isTrusted) {
+      assert.equal(state.ai?.architecture?.blocked, "trust");
+      assert.equal(api.ai({ ...stamp, action: "architecture" }), false);
+      return;
+    }
+    assert.equal(state.ai?.architecture?.root, vscode.workspace.workspaceFolders![0]!.name);
+    assert.equal(state.ai?.architecture?.blocked, undefined);
+    assert.equal(state.ai?.architecture?.phase, "idle");
+  });
+
+  await check("M3 CALL01 MAP01 HOV02 opt-in, cancel, resume, static definition and back", async () => {
+    const { editor, first } = await start(api, cpp, 19);
+    const { sessionId, revision, documentVersion, viewKey } = first.snapshot;
+    const stamp = { sessionId, revision, documentVersion, viewKey };
+    const begin = { ...stamp, action: "start" as const, view: "calls" as const };
+    const generation = () => api.status()?.project?.generation;
+    const call = first.snapshot.sources.flatMap(s => s.calls).find(c =>
+      editor.document.getText().slice(c.start, c.end) === "save(msg)");
+    assert.ok(call);
+    if (!vscode.workspace.isTrusted) {
+      assert.equal(first.project?.phase, "unavailable");
+      assert.equal(await api.project(begin), false);
+      assert.equal(await api.project({ ...stamp, action: "definition", callId: call.callId, generation: generation() }), false);
+      return;
+    }
+    assert.equal(first.project?.phase, "idle");
+    assert.equal(await api.project({ ...begin, viewKey: "forged" }), false);
+    assert.equal(await api.project({ ...stamp, action: "definition", callId: "forged", generation: generation() }), false);
+    const pending = api.project(begin);
+    assert.equal(api.status()?.project?.phase, "indexing");
+    assert.equal(await api.project({ ...stamp, action: "cancel", generation: generation() }), true);
+    assert.equal(await pending, false);
+    assert.equal(api.status()?.project?.phase, "cancelled");
+    assert.equal(await api.project(begin), true, JSON.stringify(api.status()?.project?.message));
+    const project = api.status()?.project;
+    assert.equal(project?.phase, "ready");
+    assert.ok(project.calls?.nodes.some(node => node.label.endsWith("::save")));
+    assert.ok(project.map?.edges.some(edge => edge.kind === "include"));
+    const hint = project.hints?.find(h => h.callId === call.callId)?.text;
+    assert.ok(hint && hint.includes("store.cpp"));
+    const hover = api.hover(editor.document, editor.document.positionAt(call.start));
+    const markdown = hover?.contents[0] as vscode.MarkdownString | undefined;
+    assert.equal(markdown?.value, new vscode.MarkdownString().appendText(hint).value);
+    const node = project.calls!.nodes.find(n => n.id === project.calls?.current)!;
+    const collapse = { ...stamp, action: "collapse" as const, view: "calls" as const, id: node.id, generation: generation() };
+    assert.equal(await api.project(collapse), true);
+    assert.equal(api.status()?.project?.calls?.nodes.length, 1);
+    assert.equal(await api.project(collapse), false, "old graph id must expire");
+    const refresh = api.project({ ...stamp, action: "refresh", generation: generation() });
+    assert.equal(await api.project({ ...stamp, action: "cancel", generation: generation() }), true);
+    assert.equal(await refresh, false);
+    assert.equal(api.status()?.project?.calls?.current, node.id);
+    assert.equal(await api.project(begin), true);
+    assert.equal(api.status()?.project?.calls?.nodes.length, 1, "refresh preserves collapsed nodes");
+    assert.equal(await api.project({ ...collapse, action: "open", id: "../forged.h", generation: generation() }), false);
+    assert.equal(await api.project({ ...stamp, action: "definition", callId: call.callId, generation: generation() }), true);
+    const next = await until("definition in store.cpp", () => {
+      const s = api.status();
+      if (s?.snapshot?.fileName === "store.cpp" && s.project?.back && !s.busy) return s.snapshot;
+    });
+    assert.equal(vscode.window.activeTextEditor?.selection.start.line, 7);
+    assert.equal(await api.project({ ...stamp, action: "back", generation: generation() }), false);
+    assert.equal(await api.project({ sessionId: next.sessionId, revision: next.revision, documentVersion: next.documentVersion,
+      viewKey: next.viewKey, action: "back", generation: generation() }), true);
+    await until("return to original call site", () => {
+      const s = api.status();
+      return s?.snapshot?.fileName === "handle.cpp" && !s.busy && !s.project?.back ? s : undefined;
+    });
+    assert.equal(vscode.window.activeTextEditor?.selection.active.line, 18);
+    assert.equal(api.status()?.htmlLoads, 1);
+    const previous = generation();
+    const returned = vscode.window.activeTextEditor;
+    assert.ok(returned && returned.document.uri.toString() === cpp.toString());
+    try {
+      assert.ok(await returned.edit(edit => edit.replace(new vscode.Range(18, 4, 18, 8), "missing_call")));
+      await until("reindex an unsaved call", () => {
+        const state = api.status()?.project;
+        return state?.phase === "ready" && state.generation !== previous &&
+          state.hints?.some(h => h.text.includes("目标未在当前工作区解析")) &&
+          !state.hints.some(h => h.text.includes("::save(")) ? state : undefined;
+      });
+    } finally { await command("workbench.action.files.revert"); }
+  });
+
+  await check("LANG01 Python and TypeScript use the shared flow, walk and isolated project indexes", async () => {
+    const py = vscode.Uri.joinPath(reader, "sample.py");
+    const ts = vscode.Uri.joinPath(reader, "business.ts");
+    writeFileSync(py.fsPath, "def price(n):\n    if n < 1:\n        return 0\n    return calculate(n)\n");
+    writeFileSync(ts.fsPath, "function clamp(n: number) {\n  if (n < 1) return 0;\n  return n;\n}\n");
+    const { first } = await start(api, py, 3);
+    assert.equal(first.snapshot.canWalk, true);
+    assert.equal(first.ai?.mode, "off");
+    assert.equal(first.ai?.phase, vscode.workspace.isTrusted ? "idle" : "unavailable");
+    assert.ok(first.snapshot.sources.some(s => s.spans.some(p => p.text.includes("return 0"))));
+    await command("codeReader.next");
+    await until("Python walkthrough", () => api.status()?.snapshot?.walk ?? undefined);
+    await command("codeReader.stop");
+    const begin = (snapshot: ReadingSnapshot) => {
+      const { sessionId, revision, viewKey, documentVersion } = snapshot;
+      return api.project({ sessionId, revision, viewKey, documentVersion, action: "start", view: "calls" });
+    };
+    if (vscode.workspace.isTrusted) {
+      assert.equal(await begin(first.snapshot), true);
+      // Six Python sources in samples/polyglot plus the new fixture. No C++ or TypeScript files.
+      assert.equal(api.status()?.project?.done, 7);
+    }
+    const editor = await vscode.window.showTextDocument(ts, { viewColumn: vscode.ViewColumn.One });
+    const next = await painted(api, editor, move(editor, 3));
+    assert.equal(next.snapshot.canWalk, true);
+    assert.equal(next.project?.phase, vscode.workspace.isTrusted ? "idle" : "unavailable");
+    if (vscode.workspace.isTrusted) {
+      assert.equal(await begin(next.snapshot), true);
+      assert.ok(api.status()?.project?.calls?.nodes.some(n => n.label.endsWith("clamp")));
+    }
+    assert.equal(api.status()?.htmlLoads, 1);
+  });
+
+  await check("LANG02 Kotlin, Scala, Zig and Elixir work without third-party language packs", async () => {
+    const cases = [
+      ["Grade.kt", "kotlin", "fun score(x: Int): Int {\n  if (x < 0) return 0\n  return x\n}"],
+      ["Grade.scala", "scala", "object Grade {\n def score(x: Int): Int = {\n  if (x < 0) reject(x)\n  x\n }\n}"],
+      ["score.zig", "zig", "fn score(x:i32) i32 {\n  if (x < 0) return 0;\n  return x;\n}"],
+      ["grade.ex", "elixir", "defmodule Grade do\n  def score(x), do: x\nend"],
+    ] as const;
+    for (const [file, language, text] of cases) {
+      const target = vscode.Uri.joinPath(reader, file);
+      writeFileSync(target.fsPath, text);
+      if (language === "elixir") {
+        const editor = await vscode.window.showTextDocument(target, { viewColumn: vscode.ViewColumn.One });
+        assert.equal(editor.document.languageId, language);
+        move(editor, 2);
+        await command("codeReader.startReading");
+        const outline = await until("Elixir file-level fallback", () => {
+          const state = api.status();
+          if (!state?.busy && state?.snapshot?.fileName === file && state.snapshot.notice) return state.snapshot;
+        });
+        assert.equal(outline.diagram, null);
+        assert.equal(outline.title, "Elixir");
+        assert.match(outline.notice ?? "", /不支持函数内控制流图|Function flow is not available/);
+        continue;
+      }
+      const { first } = await start(api, target, language === "scala" ? 3 : 2);
+      assert.equal(vscode.window.activeTextEditor?.document.languageId, language);
+      assert.ok(first.snapshot.diagram);
+      assert.ok(first.snapshot.canWalk);
+    }
+  });
+
+  await check("CLASSES01 follows a method to the class and opens a cross-file relationship", async () => {
+    const owner = vscode.Uri.joinPath(reader, "cpp", "viewer.cpp");
+    const header = vscode.Uri.joinPath(reader, "cpp", "view_types.hpp");
+    writeFileSync(header.fsPath, "struct BaseView {};\nstruct DataView {};\nclass Viewer : public BaseView {\n  DataView view;\n  void refresh();\n};\n");
+    writeFileSync(owner.fsPath, '#include "view_types.hpp"\nvoid Viewer::refresh() {\n  return;\n}\n');
+    const { first } = await start(api, owner, 3);
+    const { sessionId, revision, documentVersion, viewKey } = first.snapshot;
+    const stamp = { sessionId, revision, documentVersion, viewKey, view: "classes" as const };
+    const trusted = vscode.workspace.isTrusted;
+    assert.equal(await api.project({ ...stamp, action: "start" }), trusted);
+    const state = api.status()?.project;
+    if (!trusted) {
+      assert.equal(state?.classes, undefined);
+      assert.equal(await api.project({ ...stamp, action: "findClass", generation: state?.generation }), false);
+      return;
+    }
+    const graph = state?.classes;
+    assert.ok(graph?.current);
+    const viewer = graph.nodes.find(n => n.id === graph.current);
+    assert.equal(viewer?.label, "Viewer");
+    assert.ok(graph.classKey);
+    assert.deepEqual(viewer.members?.map(m => [m.kind, m.name]), [["field", "view"], ["method", "refresh"]]);
+    assert.deepEqual(graph.edges.map(e => e.kind), ["inherits", "composes"]);
+    const link = graph.edges[1]?.links?.[0];
+    assert.ok(link);
+    const request = { ...stamp, action: "open" as const, generation: state?.generation };
+    assert.equal(await api.project({ ...request, id: "../view_types.hpp" }), false);
+    assert.equal(await api.project({ ...request, id: link.id }), true);
+    const editor = vscode.window.activeTextEditor;
+    assert.equal(editor?.document.uri.toString(), header.toString());
+    assert.equal(editor?.document.getText(editor.selection), "DataView");
+    assert.equal(editor?.selection.start.line, 3);
+    const next = await until("class source navigation", () => {
+      const status = api.status();
+      return status?.snapshot?.fileName === "view_types.hpp" && status.project?.back && !status.busy ? status : undefined;
+    });
+    assert.equal(next.htmlLoads, 1);
+    assert.equal(await api.project({ ...request, id: link.id }), false);
+    assert.ok(next.snapshot);
+    assert.equal(await api.project({ sessionId: next.snapshot.sessionId, revision: next.snapshot.revision,
+      documentVersion: next.snapshot.documentVersion, viewKey: next.snapshot.viewKey, action: "back",
+      generation: next.project?.generation }), true);
+    assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), owner.toString());
+    const back = await until("class member navigation", () => {
+      const status = api.status();
+      return status?.snapshot?.fileName === "viewer.cpp" && !status.busy && !status.project?.back ? status : undefined;
+    });
+    const method = back.project?.classes?.nodes.find(n => n.label === "Viewer")?.members?.find(m => m.kind === "method");
+    assert.ok(method && back.snapshot);
+    assert.equal(await api.project({ sessionId: back.snapshot.sessionId, revision: back.snapshot.revision,
+      documentVersion: back.snapshot.documentVersion, viewKey: back.snapshot.viewKey, action: "open",
+      view: "classes", id: method.id, generation: back.project?.generation }), true);
+    const active = vscode.window.activeTextEditor;
+    assert.equal(active?.document.uri.toString(), header.toString());
+    assert.equal(active?.document.getText(active.selection), "refresh");
+    assert.equal(active?.selection.start.line, 4);
+  });
+
+  await check("M3 CPP03 resolves direct initialization across files and rejects invented call ids", async () => {
+    if (!vscode.workspace.isTrusted) return;
+    const caller = vscode.Uri.joinPath(reader, "cpp", "construct.cpp");
+    const impl = vscode.Uri.joinPath(reader, "cpp", "widget.cpp");
+    writeFileSync(caller.fsPath, "void create(){\n  Widget obj(1);\n}\n");
+    writeFileSync(impl.fsPath, "Widget::Widget(int n) {}\n");
+    const { first } = await start(api, caller, 2);
+    const { sessionId, revision, documentVersion, viewKey } = first.snapshot;
+    const stamp = { sessionId, revision, documentVersion, viewKey };
+    assert.equal(await api.project({ ...stamp, action: "start", view: "calls" }), true);
+    const graph = api.status()?.project;
+    const init = graph?.hints?.find(h => h.initializer?.line === 2);
+    assert.ok(init && graph);
+    const req = { ...stamp, action: "definition" as const, generation: graph.generation };
+    assert.equal(await api.project({ ...req, callId: "invented" }), false);
+    assert.equal(await api.project({ ...req, callId: init.callId }), true);
+    assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), impl.toString());
+  });
+
+  await check("M3 CPP02 consumes VS Code call hierarchy and LocationLink at the exact identifier", async () => {
+    if (!vscode.workspace.isTrusted) return;
+    const store = vscode.Uri.joinPath(reader, "cpp", "store.cpp");
+    const from = new vscode.Range(13, 20, 13, 26);
+    const to = new vscode.Range(7, 20, 7, 24);
+    const site = new vscode.Range(18, 4, 18, 8);
+    const item = new vscode.CallHierarchyItem(vscode.SymbolKind.Method, "handle", "", cpp, from, from);
+    const save = new vscode.CallHierarchyItem(vscode.SymbolKind.Method, "save", "", store, to, to);
+    let prepared = false, used = false;
+    const calls = vscode.languages.registerCallHierarchyProvider("cpp", {
+      prepareCallHierarchy(doc, pos) {
+        prepared = doc.uri.toString() === cpp.toString() && pos.isEqual(from.start);
+        return prepared ? item : undefined;
+      },
+      provideCallHierarchyIncomingCalls() { return []; },
+      provideCallHierarchyOutgoingCalls() { return [new vscode.CallHierarchyOutgoingCall(save, [site])]; },
+    });
+    const provider = vscode.languages.registerDefinitionProvider("cpp", {
+      provideDefinition(doc, pos) {
+        used = doc.uri.toString() === cpp.toString() && pos.isEqual(site.start);
+        return used ? [{ targetUri: store, targetRange: to, targetSelectionRange: to }] : undefined;
+      },
+    });
+    try {
+      const { first, editor } = await start(api, cpp, 19);
+      const { sessionId, revision, documentVersion, viewKey } = first.snapshot;
+      const stamp = { sessionId, revision, documentVersion, viewKey };
+      assert.equal(await api.project({ ...stamp, action: "start" }), true);
+      const graph = await until("language service evidence", () => {
+        const project = api.status()?.project;
+        return project?.calls?.edges.some(e => e.kind === "service") ? project : undefined;
+      });
+      assert.equal(prepared, true);
+      const call = first.snapshot.sources.flatMap(s => s.calls).find(c => c.start === editor.document.offsetAt(site.start));
+      assert.ok(call);
+      assert.equal(await api.project({ ...stamp, action: "definition", generation: graph.generation, callId: call.callId }), true);
+      assert.equal(used, true);
+      assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), store.toString());
+    } finally { provider.dispose(); calls.dispose(); }
+  });
+
+  await check("M3 CPP02 external header uses a virtual document, rejects expired grants and workspace paths", async () => {
+    const header = vscode.Uri.file(join(tmpdir(), "sample-external.hpp"));
+    const text = "int external_symbol();\n";
+    writeFileSync(header.fsPath, text);
+    const position = new vscode.Position(0, 4);
+    const preview = (uri: vscode.Uri, valid: boolean) => previewHeader(vscode, { uri, position },
+      vscode.ViewColumn.One, false, () => valid);
+    assert.equal(await preview(header, false), false);
+    assert.equal(await preview(vscode.Uri.joinPath(reader, "cpp", "handle.hpp"), true), false);
+    assert.equal(await preview(header.with({ scheme: "https" }), true), false);
+    assert.equal(await preview(header, true), vscode.workspace.isTrusted);
+    if (!vscode.workspace.isTrusted) return;
+    const shown = vscode.window.activeTextEditor?.document;
+    assert.equal(shown?.uri.scheme, "code-reader-header");
+    assert.equal(shown?.getText(), text);
+    assert.equal(shown?.uri.path.includes(header.fsPath), false);
+    assert.notEqual(vscode.workspace.fs.isWritableFileSystem("code-reader-header"), true);
+  });
+
   await check("A01 A02 B03 entry-only definition and isolated AI preferences", async () => {
     const { first } = await start(api, cpp, 19);
     const s = first.snapshot;
@@ -93,7 +392,7 @@ export async function runReadingTests(test: Test, reader: vscode.Uri, api: Readi
     assert.equal(api.ai({ ...request, viewKey: viewKey + "-stale" }), false);
     if (!vscode.workspace.isTrusted) {
       assert.equal(api.ai(request), false);
-      for (const action of ["local", "copy", "paste", "file", "copyFailed", "confirmation"] as const) {
+      for (const action of ["local", "copy", "paste", "file", "copyFailed", "confirmation", "architecture", "architectureDoc"] as const) {
         assert.equal(api.ai({ ...request, action }), false);
       }
       return;
@@ -105,6 +404,9 @@ export async function runReadingTests(test: Test, reader: vscode.Uri, api: Readi
     const config = vscode.workspace.getConfiguration("codeReader");
     const old = config.inspect<string>("ai.mode")?.globalValue;
     const skip = config.inspect<boolean>("ai.skipConfirmation")?.globalValue;
+    assert.equal(config.inspect<string>("ai.cacheDirectory")?.defaultValue, "");
+    assert.equal(config.inspect<number>("ai.architectureTimeoutMinutes")?.defaultValue, 0);
+    assert.equal(config.inspect<number>("ai.readingTimeoutMinutes")?.defaultValue, 0);
     assert.equal(config.inspect<boolean>("ai.skipConfirmation")?.defaultValue, false);
     try {
       await config.update("ai.mode", "manual", vscode.ConfigurationTarget.Global);

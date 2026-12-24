@@ -1,6 +1,6 @@
 # Contributing to Code Reader
 
-This repository develops the single-file Code Reader extension, derived from [Tracer](https://github.com/prasanna-cw/Tracer). Please send changes for this edition to [shuiquanlong/code-reader](https://github.com/shuiquanlong/code-reader).
+This repository develops the Code Reader extension for VS Code, derived from [Tracer](https://github.com/prasanna-cw/Tracer). Please send changes for this edition to [shuiquanlong/code-reader](https://github.com/shuiquanlong/code-reader).
 
 ## Set up
 

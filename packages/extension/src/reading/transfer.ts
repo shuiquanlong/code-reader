@@ -22,7 +22,7 @@ export function covered(plan: SummaryPlan, items: AiItem[]) {
 }
 
 export function prepareTask(plan: SummaryPlan, indices: number[], en: boolean) {
-  const [batch] = batches(plan, indices, 48000, true);
+  const [batch] = batches(plan, indices, 48000, "export");
   if (!batch) throw new SummaryError("size");
   const task: Task = { id: randomUUID(), indices: batch.indices, whole: batch.whole };
   return { task, text: prompt(batch, en, task.id) };

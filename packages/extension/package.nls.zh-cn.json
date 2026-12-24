@@ -1,4 +1,7 @@
 {
+  "reading.ai.readingTimeoutMinutes": "生成函数摘要和概要、调用关系、项目结构、类图归纳或成员讲解时，每次模型请求的等待上限（分钟）。0 表示扩展持续等待，可手动取消。模型服务仍可能自行超时。",
+  "reading.ai.architectureTimeoutMinutes": "全局架构和业务流程图的模型等待上限（分钟），下次生成时生效。0 表示扩展持续等待，可手动取消。模型服务仍可能自行超时。",
+  "reading.ai.cacheDirectory": "AI 结果和架构文档的本地绝对目录。留空使用扩展的本地存储。按项目分开保存，更换目录不会迁移旧结果。",
   "reading.start": "开启跟随",
   "reading.stop": "退出讲解",
   "reading.readSelection": "讲解选区",
@@ -13,10 +16,14 @@
   "reading.reducedMotion": "跟随系统设置，或强制减少动画。",
   "reading.walkthrough.speed": "讲解倍速。默认每步 2.5 秒。",
   "reading.walkthrough.autoPlay": "在信任的工作区自动开始讲解。",
-  "reading.ai.mode": "允许在受信任的本地项目中手动调用本机服务或 VS Code 模型，可能消耗额度。关闭时仍可手动复制任务和导入结果。",
+  "reading.ai.mode": "关闭或启用模型请求。五个模块的自动分析默认关闭，可在顶部「AI 分析」菜单中为当前项目和模型开启。悬停与预热需单独授权。可能消耗额度。关闭时仍可手动复制任务和导入结果。",
+  "reading.ai.autoRepair": "手动生成摘要时，允许同一模型纠正格式问题。每次操作最多额外补写一次失败的语句和一次函数介绍，可能消耗额度。关闭后仍能本地兼容格式和手动重试。",
   "reading.ai.legacyConfirmation": "旧版开关已停用。请使用 codeReader.ai.skipConfirmation。新版默认每次确认，勾选新开关后免确认生成。",
   "reading.ai.skipConfirmation": "免确认生成（全局）。默认关闭，每次发送前需点击「同意并生成」。开启后，在所有受信任的本地项目中手动发起生成、继续、重试或选模型生成时直接发送代码，可能包含未保存的修改并消耗额度。不会自动生成，不影响剪贴板确认。",
   "reading.ai.excludeGlobs": "额外排除的项目相对路径（gitignore 语法，不支持否定规则）。",
+  "reading.calls.providerMode": "调用关系和定义优先使用 VS Code 语言服务，也可选择仅使用本地静态索引。",
+  "reading.calls.timeoutMs": "每次语言服务查询的最长等待时间（毫秒）。先显示静态图，上下游结果分别更新，超时后保留已确认的关系。",
+  "reading.index.excludeGlobs": "工程索引和跳转额外排除的路径。每项填写一条 gitignore 正向规则。",
   "reading.hover.panelEnabled": "悬停时显示函数入口定义和已有的 AI 摘要。",
   "reading.hover.editorEnabled": "启用左侧代码悬停摘要。",
   "reading.trust": "仅支持当前文档阅读。自定义图编辑器需要工作区信任。"

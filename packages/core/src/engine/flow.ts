@@ -1,7 +1,7 @@
 import type { Node } from "web-tree-sitter";
 import { layoutFlow } from "../layout/flowLayout";
 import type { Diagram, DiagramEdge, DiagramNode, Side } from "../schema/diagram";
-import { cleanCallee } from "./callee";
+import { cleanCallee, isCppNamedCast } from "./callee";
 import { dartBody, functionLabel, isIterationCallback, nameOf } from "./facts";
 import type { LanguageSpec } from "./languages";
 import type { SourceMapBuilder } from "./sourceMap";
@@ -154,7 +154,7 @@ class Builder {
       const kind = this.classify(s);
       if (kind === "skip") continue;
       if (kind === "plain") {
-        if (this.callsIn(s).length) {
+        if (this.callsIn(s).separate) {
           flush();
           cur = this.plain([s], cur);
         } else pending.push(s);
@@ -199,15 +199,24 @@ class Builder {
   }
 
   /** Distinct calls made by a statement, outermost first, not descending into nested functions or call callees. */
-  private callsIn(n: Node): string[] {
+  private callsIn(n: Node): { names: string[]; separate: boolean } {
     const calls = new Set(this.spec.calls);
     const fns = new Set(this.spec.functions);
     const out: string[] = [];
+    let hasCast = false;
     const visit = (x: Node): void => {
       if (fns.has(x.type) && x !== n) return;
       if (calls.has(x.type)) {
-        const name = cleanCallee(x.type.includes("creation") || x.type === "new_expression" ? `new ${x.childForFieldName("type")?.text ?? x.text}` : x.text);
-        if (name && !out.includes(name)) out.push(name);
+        const raw = this.spec.id === "cpp" ? x.childForFieldName("function") : null;
+        if (raw && isCppNamedCast(x, raw)) {
+          hasCast = true;
+        } else {
+          const name = cleanCallee(x.type.includes("creation") || x.type === "new_expression" ? `new ${x.childForFieldName("type")?.text ?? x.text}` : x.text);
+          if (name && !out.includes(name)) out.push(name);
+          // A cast receiver may contain a real call, e.g. static_cast<T*>(get())->run().
+          const receiver = raw?.type === "field_expression" ? raw.childForFieldName("argument") : raw;
+          if (receiver?.type === "call_expression" && isCppNamedCast(receiver)) visit(receiver);
+        }
         const args = x.childForFieldName("arguments") ?? named(x).find((c) => /argument/.test(c.type));
         for (const c of args ? named(args) : []) visit(c);
         if (!args) for (const c of named(x)) visit(c);
@@ -216,12 +225,13 @@ class Builder {
       for (const c of named(x)) visit(c);
     };
     visit(n);
-    return out;
+    // Keep the existing statement boundaries even for a standalone cast.
+    return { names: out, separate: hasCast || out.length > 0 };
   }
 
   /** Calls of a statement, the ones that resolve to a definition in the workspace, and the rows describing them. */
   private callInfo(n: Node | undefined): { calls: string[]; resolved: { c: string; t: CallTarget }[]; rows: string[] } {
-    const calls = n ? this.callsIn(n) : [];
+    const calls = n ? this.callsIn(n).names : [];
     const resolved = calls.flatMap((c) => {
       const t = this.resolve(c, { path: this.path, container: this.container });
       return t ? [{ c, t }] : [];

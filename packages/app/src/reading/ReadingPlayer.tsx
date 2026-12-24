@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef } from "react";
-import type { ReadingFocus, ReadingSnapshot, WalkAction, WalkState } from "@tracer/core";
+import type { AiItem, ReadingFocus, ReadingSnapshot, WalkAction, WalkState } from "@tracer/core";
 import { Icon, IconButton } from "../ui/Icon";
 import { Labels } from "./labels";
 
@@ -7,6 +7,7 @@ const speeds = [0.5, 1, 1.5, 2] as const;
 export type WalkSpeed = typeof speeds[number];
 
 type Props = {
+  narration?: AiItem;
   walk: WalkState | null;
   cursor: ReadingFocus | null;
   line?: number;
@@ -17,7 +18,7 @@ type Props = {
 };
 
 /** Controls reflect the host's actual successors. Actions never infer reachability from diagram edges. */
-export function ReadingPlayer({ walk, speed, enabled, act, changeSpeed, cursor, line }: Props) {
+export function ReadingPlayer({ walk, speed, enabled, act, changeSpeed, cursor, line, narration }: Props) {
   const t = useContext(Labels);
   const choices = useRef<HTMLDivElement>(null);
   const playing = walk?.status === "playing";
@@ -91,6 +92,8 @@ export function ReadingPlayer({ walk, speed, enabled, act, changeSpeed, cursor, 
             <div className="reader-explanation" key={walk.step}>
               {walk.explanation}
               {walk.reason && walk.reason !== walk.explanation && <strong>{walk.reason}</strong>}
+              {narration && <div className="reader-narration"><Icon name="sparkle" /> AI · {narration.brief}
+                {narration.detail && <span> {narration.detail.slice(0, 200)}</span>}</div>}
             </div>
           </div>
           {waiting && (

@@ -1,0 +1,31 @@
+组	版本	函数	输入1	输入2	返回值	关键依据
+1	A	gatePass	6	6	0	两数相等时命中大于等于分支，差为 0。
+1	B	stepRefund	4	6	-6	金额非零但不足费用，返回费用的相反数。
+1	C	routeTag	7	7	8	奇数分支先返回 8，后面的相等判断不会执行。
+2	A	dropEven	5	2	11	初值 2，再累加 1、3、5。
+2	B	skipThird	5	20	8	只扣除 5、4、2、1，跳过 3。
+2	C	maskSlot	4	2	13	初值 1，依次变成 2、5，跳过索引 2，再变成 13。
+3	A	zoneAdjust	0	5	12	进入 0 后先递增，贯穿到 1 再乘 2。
+3	B	adjustDelay	2	9	4	直接命中 2，跳过乘 3，减 5 后退出。
+3	C	switchRoute	1	3	12	没有 1 对应的分支，默认路径乘 4。
+4	A	bundleLength	5	7	-8	alignFour 向上对齐到 8，超过容量，返回 -8。
+4	B	crateCount	13	4	4	wholeBlocks 得到 3，余下 1 件需要第 4 箱。
+4	C	warmStart	10	7	0	drift 将 10 减去整数商 3，结果 7 刚好达到阈值。
+5	A	smallPurchase	8	5	4	take 成功后余额 3，refund 退回 1。
+5	B	advanceCounter	7	6	-5	第一次 hit 后剩 5，第二次失败且不扣除，返回 -5。
+5	C	gaugeStart	5	2	6	heat 将值增加 4，cool 再减 3。
+6	A	rowWeight	3	2	12	每行处理 2 列，依次增加 2、4、6。
+6	B	tileScore	3	5	14	每行遇到 4 只退出内层循环，行得分为 6、5、3。
+6	C	fallSteps	3	4	10	层号从 3 降到 1，各层贡献 1、3、6。
+7	A	drain	5	2	-3	剩余量 3、1、-1，第三次提前返回负次数。
+7	B	growTo	7	7	10	即使起始就达到目标，do 循环仍先增加 3。
+7	C	readDigits	154	8	18	先加个位 4，再加十位 5，达到阈值后返回两倍。
+8	A	greenBatch	6	1	9	selected 只接受余数为 1 的键，命中原始索引 3、6。
+8	B	sumLoad	5	7	10	triangular 依次为 1、3、6、10，最后一个超限且未计入。
+8	C	countMark	5	2	10	checkDigit 返回 4、1、3、0、2，跳过零后求和。
+9	A	topUp	5	5	2	每次成功退回 1，余额为 5、4、2，第 4 次扣款失败。
+9	B	recycle	5	5	5	每轮先扣 2 再按索引返还，依次剩 3、2、2、3、5。
+9	C	fanCycle	2	6	2	前四轮结束为 3、3、2、0，第五轮加热到 2 后制冷失败。
+10	A	finalGap	11	3	2	三轮后剩 2，直接返回，没有执行末尾加次数。
+10	B	reverseRun	5	3	0	第三轮比较旧值 1 与当前值 1，返回已经递减到 0 的 step 的相反数。
+10	C	nextLevel	3	9	-3	值依次为 4、6、9，正好命中后返回负索引。

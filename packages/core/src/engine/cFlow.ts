@@ -4,6 +4,7 @@ import { initializerPlan } from "./cFlowInitializers";
 import type { ControlEdgeMeta, SemanticFlow, StepMeta } from "./control";
 import type { LanguageSpec } from "./languages";
 import { SourceMapBuilder } from "./sourceMap";
+import { assignmentName, portableBody, portableBranch, portableKind, portableLoop, portableStatements, unwrapStatement } from "./portableSyntax";
 
 type Port = Omit<ControlEdgeMeta, "edgeId" | "to">;
 type Exits = { normal: Port[]; breaks: Port[]; continues: Port[]; throws: Port[] };
@@ -91,6 +92,8 @@ const englishLabels = new Map<string, string>([
   ["switch 标签跨块交错或重复，无法可靠判断分支归属。", "Switch labels overlap blocks or repeat. Branches are ambiguous."],
   ["异常处理器仅为候选，未确定异常匹配或传播。", "Possible handler only. Exception matching and propagation are unknown."],
   ["选区内没有可分析的语句。", "No statements in the selection."],
+  ["此语法的转移规则尚未验证，推演在此停止。", "Playback stops here. Control transfers for this construct are unverified."],
+  ["没有可分析的函数体。", "No function body to analyse."],
 ]);
 
 /**
@@ -98,7 +101,7 @@ const englishLabels = new Map<string, string>([
  * Nested blocks forward abrupt exits until the right enclosing construct consumes them.
  * Gotos and labels have function scope and are resolved before reachability is computed.
  */
-class CFlowBuilder {
+class ReadingFlowBuilder {
   private readonly map: SourceMapBuilder;
   private readonly nodes: DiagramNode[] = [];
   private readonly control: ControlEdgeMeta[] = [];
@@ -110,6 +113,7 @@ class CFlowBuilder {
   private depth = 0;
   private guards: Guards = {};
   private truncated = false;
+  private readonly portable: boolean;
 
   constructor(
     private readonly spec: LanguageSpec,
@@ -120,8 +124,11 @@ class CFlowBuilder {
     private readonly selection?: Selection,
     private readonly english = false,
   ) {
+    this.portable = spec.readingTier === "B" || spec.readingTier === "C";
     this.map = new SourceMapBuilder(spec, text, fn, name);
   }
+
+  private body(n: Node | null) { return this.portable ? portableStatements(n) : body(n); }
 
   private label(text: string): string {
     return this.english ? englishLabels.get(text) ?? text : text;
@@ -129,15 +136,18 @@ class CFlowBuilder {
 
   build(): SemanticFlow {
     const fn = this.fn;
-    const fnBody = fn.childForFieldName("body") ?? named(fn).find(n => n.type === "try_statement") ?? null;
-    const list = named(fn).find(n => n.type === "field_initializer_list");
+    const fnBody = this.portable ? portableBody(this.spec, fn)
+      : fn.childForFieldName("body") ?? named(fn).find(n => n.type === "try_statement") ?? null;
+    const list = this.portable ? undefined : named(fn).find(n => n.type === "field_initializer_list");
     const id = this.add(fn, { title: this.selection ? this.label("选区入口") : this.name, kind: "start" },
       { kind: "entry", message: this.selection ? "选区入口" : undefined });
-    this.map.segment(id, fn, list?.startIndex ?? fnBody?.startIndex ?? fn.endIndex);
-    if (fn.hasError) this.warnings.add("函数包含语法错误，控制流可能不完整。");
+    const entry = this.map.segment(id, fn, list?.startIndex ?? fnBody?.startIndex ?? fn.endIndex);
+    if (this.portable) this.map.alias(entry, assignmentName(fn, this.name) ?? null);
+    if (fn.hasError || fnBody?.hasError) this.warnings.add("函数包含语法错误，控制流可能不完整。");
+    if (!fnBody && this.portable) this.unknown(id, "没有可分析的函数体。");
     try {
       const from = this.initializers(list, [port(id)]);
-      const result = this.walk(body(fnBody), from);
+      const result = this.walk(this.body(fnBody), from);
       if (result.normal.length) {
         const end = this.add(null, { title: this.label("函数结束"), kind: "end" }, { kind: "end", stopReason: "end" });
         this.connect(result.normal, end);
@@ -229,7 +239,8 @@ class CFlowBuilder {
       pending = [];
     };
     let outside = false;
-    for (const n of stmts) {
+    for (const raw of stmts) {
+      const n = this.portable ? unwrapStatement(raw) : raw;
       // Never stop scanning at a terminator: a following label may still be reachable.
       if (n.type === "comment" || n.type === "expression_statement" && n.namedChildCount === 0) continue;
       // Selecting a small block beyond the function budget must still work. Collapse
@@ -246,12 +257,12 @@ class CFlowBuilder {
         continue;
       }
       outside = false;
-      if (simpleStatement(n) && !n.hasError) {
+      if ((this.portable ? portableKind(this.spec, n) === "plain" : simpleStatement(n)) && !n.hasError) {
         const awaitExpr = this.spec.id === "cpp" && n.descendantsOfType("co_await_expression").some(expr => {
           for (let p = expr?.parent; p && p.id !== n.id; p = p.parent) if (p.type === "lambda_expression") return false;
           return true;
         });
-        if (awaitExpr || n.descendantsOfType(this.spec.calls).length) {
+        if (awaitExpr || this.spec.calls.includes(n.type) || (this.spec.calls.length && n.descendantsOfType(this.spec.calls).length)) {
           flush();
           out.normal = awaitExpr
             ? this.plain([n], out.normal, { kind: "co_await", message: "此处可能挂起。" }, "可能挂起")
@@ -277,11 +288,21 @@ class CFlowBuilder {
   }
 
   private statement(n: Node, from: Port[]): Exits {
-    const kind = n.type.replace(/_statement$/, "");
+    const kind = this.portable ? portableKind(this.spec, n) : n.type.replace(/_statement$/, "");
+    if (kind === "opaque" || (this.portable && (kind === "continue" || kind === "break") &&
+        named(n).length > 0)) {
+      // A labelled exit must not be wired to the nearest loop. Unsupported
+      // switch/match and exception constructs remain navigable as source.
+      const next = this.plain([n], from, { kind: "unknown" });
+      if (next[0]) this.unknown(next[0].from, "此语法的转移规则尚未验证，推演在此停止。");
+      return exits(next);
+    }
     switch (kind) {
+      case "block": return this.walk(this.body(n), from);
       case "compound": case "else_clause": return this.walk(body(n), from);
       case "attributed": return this.walk(named(n).slice(-1), from);
-      case "if": return this.ifFlow(n, from);
+      case "if": return this.portable ? this.portableIf(n, from) : this.ifFlow(n, from);
+      case "loop": return this.loop(n, from);
       case "while": case "do": case "for": case "for_range_loop": return this.loop(n, from);
       case "switch": return this.switchFlow(n, from);
       case "try": return this.tryFlow(n, from);
@@ -346,6 +367,38 @@ class CFlowBuilder {
     }
   }
 
+  private portableIf(n: Node, from: Port[]): Exits {
+    // Python, Lua and PHP keep elif/elseif as repeated siblings. Process the
+    // chain iteratively so a later branch cannot run after an earlier match.
+    const branches = [n];
+    const out = exits();
+    let remaining = from;
+    for (const branch of branches) {
+      if (portableKind(this.spec, branch) !== "if") {
+        merge(out, this.walk(this.body(branch), remaining));
+        return out;
+      }
+      const { cond, then, others, inverted } = portableBranch(branch);
+      const condition = expression(cond);
+      const broken = !cond || cond.hasError || !then || then.isMissing;
+      const id = this.add(branch, { title: clip(condition || this.label("条件不完整")),
+        subtitle: inverted ? "unless" : "if", kind: "decision" },
+        { kind: "if", condition, stopReason: broken ? "syntax" : undefined });
+      const mapped = then && cond && then.startIndex < cond.startIndex
+        ? this.map.segment(id, branch, cond.endIndex, cond) : this.map.header(id, branch, then);
+      const token = branch.children.find(c => c?.type === "else");
+      if (token) this.map.alias(mapped, token);
+      this.connect(remaining, id);
+      const yes = port(id, "true", "是");
+      const no = port(id, "false", "否");
+      merge(out, this.walk(this.body(then), [inverted ? no : yes]));
+      remaining = [inverted ? yes : no];
+      for (const other of others) branches.push(other);
+    }
+    out.normal.push(...remaining);
+    return out;
+  }
+
   private ifFlow(n: Node, from: Port[]): Exits {
     const cond = n.childForFieldName("condition");
     const then = n.childForFieldName("consequence");
@@ -362,17 +415,20 @@ class CFlowBuilder {
   }
 
   private loop(n: Node, from: Port[]): Exits {
-    const range = n.type === "for_range_loop";
-    const tail = n.type === "do_statement";
-    const classic = n.type === "for_statement";
+    const parts = this.portable ? portableLoop(this.spec, n) : undefined;
+    const range = parts?.range ?? n.type === "for_range_loop";
+    const tail = parts?.tail ?? n.type === "do_statement";
+    const classic = parts?.classic ?? n.type === "for_statement";
     const kind = range ? "range-for" : tail ? "do" : classic ? "for" : "while";
-    const init = n.childForFieldName("initializer");
-    const cond = n.childForFieldName("condition");
-    const update = n.childForFieldName("update");
-    const collection = n.childForFieldName("right");
-    const block = n.childForFieldName("body");
-    const condition = range ? collection?.text : expression(cond);
-    const infinite = !range && ((!cond && classic) || trueLiteral(cond));
+    const init = parts ? parts.init : n.childForFieldName("initializer");
+    const cond = parts ? parts.cond : n.childForFieldName("condition");
+    const update = parts ? parts.update : n.childForFieldName("update");
+    const collection = parts ? parts.collection : n.childForFieldName("right");
+    const block = parts ? parts.block : n.childForFieldName("body");
+    const test = range ? collection?.text : expression(cond);
+    const condition = parts?.inverted && test ? "!(" + test + ")" : test;
+    const infinite = !range && ((!cond && classic) || (!this.portable && trueLiteral(cond))
+      || (this.portable && !parts?.inverted && (test === "true" || this.spec.id === "python" && test === "True")));
     const broken = !block || (!range && !classic && !cond) || (range && !collection)
       || n.children.some(c => c && c.id !== block.id && (c.isMissing || c.hasError));
     if (init) from = this.plain([init], from, { kind: "for-init" }, "循环初始化");
@@ -380,7 +436,7 @@ class CFlowBuilder {
     const source = tail ? cond ?? n : n;
     const step: StepMeta = { kind, condition, stopReason: broken ? "syntax" : undefined };
     const id = this.add(source, {
-      title: clip(range ? `${n.childForFieldName("declarator")?.text ?? (this.english ? "Item" : "元素")} ∈ ${condition ?? "?"}`
+      title: clip(range ? `${parts?.binding?.text ?? n.childForFieldName("declarator")?.text ?? (this.english ? "Item" : "元素")} ∈ ${condition ?? "?"}`
         : condition || this.label(infinite ? "无条件循环" : "条件不完整")),
       subtitle: range ? "范围 for" : tail ? "do while" : kind, kind: "decision",
     }, step);
@@ -397,7 +453,7 @@ class CFlowBuilder {
     // Enter do-while through its body. For the other loops only the true edge enters it.
     if (!tail || broken) this.connect(from, id);
     const enter = port(id, "true", range ? "继续遍历" : "是");
-    const result = this.walk(body(block), tail && !broken ? [...from, enter] : [enter]);
+    const result = this.walk(this.body(block), tail && !broken ? [...from, enter] : [enter]);
     for (const jump of [...result.breaks, ...result.continues]) this.step(jump.from).loopId = id;
     let repeat = [...result.normal, ...result.continues];
     if (update) repeat = this.plain([update], repeat, { kind: "for-update" }, "循环更新");
@@ -408,15 +464,21 @@ class CFlowBuilder {
     }
     this.connect(repeat, id, id);
     const out = exits(result.breaks);
-    if (!infinite && !broken) out.normal.push(port(id, "false", range ? "遍历结束" : "否"));
     out.throws = result.throws;
+    if (!infinite && !broken) {
+      const finished = port(id, "false", range ? "遍历结束" : "否");
+      // A Python loop-else is reached on exhaustion only, never on break.
+      if (parts?.alternative) merge(out, this.walk(this.body(parts.alternative), [finished]));
+      else out.normal.push(finished);
+    }
     return out;
   }
 
   private switchFlow(n: Node, from: Port[]): Exits {
-    const condition = expression(n.childForFieldName("condition"));
+    const condition = expression(n.childForFieldName(this.portable ? "value" : "condition"));
     const block = n.childForFieldName("body");
-    const cases = body(block).filter(c => c.type === "case_statement");
+    const cases = this.portable && block ? named(block).filter(c => c.type === "switch_case" || c.type === "switch_default")
+      : body(block).filter(c => c.type === "case_statement");
     const id = this.add(n, { title: clip(condition || this.label("条件不完整")), subtitle: "switch", kind: "decision" }, { kind: "switch", condition });
     const source = this.map.header(id, n, block);
     this.connect(from, id);
@@ -576,7 +638,7 @@ class CFlowBuilder {
   }
 }
 
-export function buildCFlow(
+export function buildReadingFlow(
   spec: LanguageSpec,
   fn: Node,
   path: string,
@@ -585,5 +647,8 @@ export function buildCFlow(
   selection?: { start: number; end: number },
   english = false,
 ): SemanticFlow {
-  return new CFlowBuilder(spec, fn, path, text, name, selection, english).build();
+  return new ReadingFlowBuilder(spec, fn, path, text, name, selection, english).build();
 }
+
+// Backward-compatible entry for existing C/C++ integrations and regression tests.
+export const buildCFlow = buildReadingFlow;

@@ -1,4 +1,5 @@
 import { Language, Parser, type Tree } from "web-tree-sitter";
+import { recoverMemberComparisons } from "./cppComparison";
 import { extractFacts, type FileFacts } from "./facts";
 import { buildFlow, functionAtCursor, type CallResolver, type FlowOutcome, type FlowRequest } from "./flow";
 import { languageForPath, type LangId, type LanguageSpec } from "./languages";
@@ -50,7 +51,12 @@ export class Engine {
     const lang = await this.language(spec);
     if (!lang) return null;
     this.parser.setLanguage(lang);
-    return this.parser.parse(text);
+    const tree = this.parser.parse(text);
+    if (!tree || spec.id !== "cpp") return tree;
+    const recovered = recoverMemberComparisons(this.parser, tree.rootNode, text);
+    if (!recovered) return tree;
+    tree.delete();
+    return recovered;
   }
 
   /** A control-flow diagram of a function or a selection, or the reason there is none. */

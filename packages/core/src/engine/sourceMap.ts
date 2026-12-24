@@ -1,6 +1,8 @@
 import type { Node } from "web-tree-sitter";
 import type { NodeSourceSpan } from "../protocol/reading";
+import { isCppNamedCast } from "./callee";
 import type { LanguageSpec } from "./languages";
+import { dartBody } from "./facts";
 
 type Range = { start: number; end: number };
 type Focus = { nodeId: string; spanIndex: number; callId?: string };
@@ -35,7 +37,8 @@ export class SourceMapBuilder {
     fn: Node,
     readonly name: string,
   ) {
-    this.functionSpan = { start: fn.startIndex, end: fn.endIndex };
+    const end = spec.id === "dart" ? dartBody(fn)?.endIndex : undefined;
+    this.functionSpan = { start: fn.startIndex, end: end ?? fn.endIndex };
     this.identifierSpan = identifier(fn);
   }
 
@@ -82,6 +85,7 @@ export class SourceMapBuilder {
     end = start + text.length;
     const spanIndex = source.spans.length;
     source.spans.push({ start, end, line: first.startPosition.row + 1, text, spanIndex });
+    if (this.spec.functions.includes(node.type) && node.startIndex !== this.functionSpan.start) return;
 
     // Keep duplicate and nested invocations distinct, even if no definition can be resolved.
     // Only visit the header of control statements and never descend into a nested function.
@@ -90,7 +94,15 @@ export class SourceMapBuilder {
       const part = stack.pop();
       if (!part || part.startIndex >= end || part.endIndex <= start || exclude.some(n => n.id === part.id)) continue;
       if (part !== node && this.spec.functions.includes(part.type)) continue;
-      if (part.endIndex <= end && (this.spec.calls.includes(part.type) || part.type === "field_initializer")) {
+      if (this.spec.id === "dart" && part.type === "argument_part" && part.endIndex <= end) {
+        const receiver = part.parent?.previousNamedSibling;
+        if (receiver && receiver.startIndex >= start) {
+          const start = receiver.startIndex;
+          source.calls.push({ callId: `c${start}-${part.endIndex}`, spanIndex, start, end: part.endIndex });
+        }
+      }
+      if (part.endIndex <= end && (this.spec.calls.includes(part.type) || part.type === "field_initializer") &&
+          !(this.spec.id === "cpp" && isCppNamedCast(part))) {
         source.calls.push({ callId: `c${part.startIndex}-${part.endIndex}`, spanIndex, start: part.startIndex, end: part.endIndex });
       }
       const children = part.namedChildren;

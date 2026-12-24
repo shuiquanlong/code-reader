@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import type { HostEvent, Params, WalkAction, ReadingFocus, ReadingSnapshot, ReadingStamp } from "@tracer/core";
-import { focusAt, Walkthrough, type ReadingFlow, type ReadingDocument } from "@tracer/core/engine";
+import type { AiOutline, HostEvent, Params, WalkAction, ReadingFocus, ReadingSnapshot, ReadingStamp } from "@tracer/core";
+import { focusAt, parseMacroAssumptions, projectMacros, Walkthrough, type ReadingFlow, type ReadingDocument } from "@tracer/core/engine";
+import { elixirNotice, type ElixirOutline, type ElixirProvider } from "./elixir";
 
 export type Source = {
   uri: string;
@@ -65,6 +66,7 @@ export class ReadingSession {
   private sessionId = randomUUID();
   private documentId = "";
   private document?: ReadingDocument;
+  private outline?: ElixirOutline;
   private timer?: ReturnType<typeof setTimeout>;
   private pendingKey?: string;
   private currentKey?: string;
@@ -74,6 +76,8 @@ export class ReadingSession {
   private started = 0;
   private awaitingFrame = false;
   private source?: Source;
+  private macros?: ReadingSnapshot["macros"];
+  private macroKey = "";
   private snapshot?: ReadingSnapshot;
   private focus: ReadingFocus | null = null;
   private pinned = false;
@@ -86,22 +90,39 @@ export class ReadingSession {
     private readonly send: (event: HostEvent) => void,
     private readonly measure: boolean,
     private options: Preferences = { language: "zh-CN", speed: 1 },
+    private readonly elixirProvider?: ElixirProvider,
   ) {}
 
   get position() { return this.source; }
+
+  /** File-local assumptions expire when the reader switches files or closes. */
+  setMacros(stamp: ReadingStamp, value: string) {
+    const input = this.source;
+    if (!this.accepts(stamp) || !input || this.pinnedEdit || !this.snapshot?.macros || !parseMacroAssumptions(value)) return false;
+    const assumptions = value.trim();
+    if (assumptions === this.snapshot.macros.assumptions) return true;
+    const selection = this.selection;
+    this.release();
+    this.macros = assumptions ? { active: true, assumptions, resolved: 0, unknown: 0, invalid: true } : undefined;
+    this.macroKey = assumptions ? "/m" + createHash("sha256").update(assumptions).digest("hex").slice(0, 24) : "";
+    this.edited = true;
+    this.move(input, "resume", selection);
+    return true;
+  }
+
   // The panel never supplies source ranges. Capture the current graph, including
   // its page, without building any AI payload on the normal cursor path.
   summaryContext() {
     const snapshot = this.snapshot;
     const plan = this.flow?.summaryPlan;
-    if (!snapshot || !this.accepts(snapshot) || !plan || !this.source || !snapshot.diagram ||
-      this.selection || this.pinnedEdit || !this.flow?.semantic || !["c", "cpp"].includes(this.source.language)) return;
+    if (!snapshot || snapshot.macros?.invalid || !this.accepts(snapshot) || !plan || !this.source || !snapshot.diagram ||
+      this.selection || this.pinnedEdit || !this.flow?.semantic) return;
     const steps = this.flow.semantic.steps;
     const functionPlan = this.flow.functionPlan;
     const functionEntry = this.flow.semantic.diagram.nodes.find(n => steps[n.id]?.kind === "entry")?.id;
     return {
       uri: this.source.uri, snapshot, entry: snapshot.diagram.nodes.find(n => steps[n.id]?.kind === "entry")?.id,
-      functionPlan, functionEntry,
+      functionPlan, functionEntry, control: this.flow.semantic.control,
       plan: () => plan(snapshot.page?.index ?? 0),
     };
   }
@@ -114,12 +135,22 @@ export class ReadingSession {
     return { sessionId: this.sessionId, revision: this.revision, documentVersion: this.source?.version ?? 0 };
   }
   accepts(stamp: ReadingStamp) {
+    return !!this.source && this.acceptsPanel(stamp);
+  }
+  // A folder-level action can also belong to the empty reader (version 0).
+  acceptsPanel(stamp: ReadingStamp) {
     return !this.closed && !this.hidden && !this.busy && !!this.snapshot &&
       this.sessionId === stamp.sessionId && this.revision === stamp.revision &&
-      this.source?.version === stamp.documentVersion && this.snapshot.revision === stamp.revision;
+      (this.source?.version ?? 0) === stamp.documentVersion && this.snapshot.revision === stamp.revision;
   }
-  reveal(request: Target) {
+  reveal(request: Target, outline?: AiOutline) {
     if (!this.snapshot || !this.accepts(request)) return undefined;
+    // Only a validated anchor of this function's active model graph may
+    // navigate to a different page. No coordinates come from a model.
+    if (!request.callId && this.flow && outline?.nodes.some(node =>
+      node.nodeId === request.nodeId && node.spanIndex === request.spanIndex)) {
+      return rangeOf({ ...this.snapshot, sources: this.flow.sources }, request);
+    }
     return rangeOf(this.snapshot, request);
   }
   receiveFrame(frame: Params<"readingFrame">) {
@@ -156,8 +187,12 @@ export class ReadingSession {
     this.release();
     if (input && !this.hidden) this.move(input, "resume");
   }
+  refreshElixir() {
+    if (this.source?.language === "elixir" && !this.hidden) this.move(this.source, "resume");
+  }
   summary(offset: number) {
     if (this.busy || this.closed || this.hidden) return;
+    if (this.source?.language === "elixir") return this.outline?.hover(offset) ?? elixirNotice(this.en);
     const summary = this.document?.hover?.(offset);
     if (summary) return summary;
     const pos = focusAt(this.snapshot?.sources ?? [], offset);
@@ -223,6 +258,8 @@ export class ReadingSession {
     return true;
   }
   private cancel() {
+    this.outline?.dispose();
+    this.outline = undefined;
     clearTimeout(this.clock);
     this.player?.dispatch({ type: "pause" });
     this.revision++;
@@ -247,6 +284,8 @@ export class ReadingSession {
     this.cancel();
     this.release();
     this.source = undefined;
+    this.macros = undefined;
+    this.macroKey = "";
   }
   hide() {
     if (this.hidden) return;
@@ -260,6 +299,8 @@ export class ReadingSession {
     this.cancel();
     this.release();
     this.source = undefined;
+    this.macros = undefined;
+    this.macroKey = "";
     this.pinnedEdit = this.pinned = this.edited = false;
     this.sessionId = randomUUID();
     if (!this.hidden) this.publish({ title: this.en ? "Code Reader" : "代码阅读", line: 1, diagram: null, sources: [], symbols: [], notice });
@@ -271,7 +312,7 @@ export class ReadingSession {
     this.hidden = false;
     const target = this.pinned ? this.source : input ?? this.source;
     if (target) this.move(target, "resume");
-    else this.clear(this.en ? "Open a C or C++ source file in the editor." : "请在左侧打开 C 或 C++ 源文件。");
+    else this.clear(this.en ? "Open a supported source file in the editor." : "请在左侧打开支持的源文件。");
   }
 
   fullFunction(input: Source) {
@@ -301,6 +342,8 @@ export class ReadingSession {
     const within = !this.selection || (offset >= this.selection.start && offset < this.selection.end);
     if (!changed && reason === "cursor" && prior?.offset === offset && within && !this.selection) return;
     if (switched) {
+      this.macros = undefined;
+      this.macroKey = "";
       this.sessionId = randomUUID();
       this.documentId = createHash("sha256").update(input.uri).update("\0").update(input.language).digest("hex").slice(0, 24);
       this.editUntil = 0;
@@ -324,6 +367,7 @@ export class ReadingSession {
     }
 
     if (!changed && within && (reason === "cursor" || reason === "reveal") && !this.busy && this.snapshot && this.currentKey === key) {
+      if (reason === "reveal") void this.outline?.inspect(offset).catch(() => undefined);
       const focus = focusAt(this.flow?.sources ?? this.snapshot.sources, offset);
       const page = focus && this.flow?.pages?.pageFor(focus.nodeId);
       if (page != null && this.changePage(page)) return;
@@ -360,7 +404,15 @@ export class ReadingSession {
     try {
       if (!this.document) {
         this.stats.parses++;
-        const parsed = await this.parse(this.source);
+        let input = this.source;
+        if (this.macros) {
+          // Keep project navigation and the original editor buffer independent
+          // of the projection. Flow, hover, animation and summaries share it.
+          const { text, ...status } = projectMacros(input.read(), this.macros.assumptions);
+          this.macros = { ...this.macros, ...status };
+          input = { ...input, read: () => text };
+        }
+        const parsed = await this.parse(input);
         if (!this.live(revision)) {
           parsed.dispose();
           return;
@@ -370,16 +422,26 @@ export class ReadingSession {
       const doc = this.document;
       const fn = doc.functionAt(this.source.offset);
       this.currentKey = fn?.key ?? "";
-      if (this.selection && (!fn || this.selection.end > fn.end || !["c", "cpp"].includes(this.source.language))) {
+      if (this.selection && (!fn || this.selection.end > fn.end)) {
         this.selection = undefined;
         this.currentKey = undefined;
         this.flow = this.player = undefined;
         this.publish({ title: this.en ? "Selection" : "选区", line: 1, diagram: null, sources: [], symbols: [],
-          notice: this.en ? "Select statements inside a single C/C++ function." : "请在同一 C/C++ 函数内选择语句。" });
+          notice: this.en ? "Select statements inside one function." : "请在同一函数内选择语句。" });
         return;
       }
       if (!fn) {
         this.flow = this.player = undefined;
+        if (this.source.language === "elixir") {
+          this.publish({ title: "Elixir", line: 1, diagram: null, symbols: [], sources: [],
+            notice: elixirNotice(this.en) + (this.en ? " Open Project structure." : "可查看项目结构。") });
+          // The notice must not wait for provider activation, disk checks or timeouts.
+          this.outline = this.elixirProvider?.(this.source, this.en, view => {
+            if (this.live(revision)) this.publish({ title: "Elixir", line: 1, diagram: null, ...view });
+          });
+          void this.outline?.load().catch(() => undefined);
+          return;
+        }
         const list = doc.symbols?.length ? doc.symbols : doc.functions;
         const symbols = list.map((s, i) => ({ nodeId: "fn-" + i, name: s.name, line: s.line,
           ...("kind" in s ? { kind: s.kind, summary: s.summary } : {}) }));
@@ -427,7 +489,9 @@ export class ReadingSession {
     this.snapshot = {
       kind: "event", type: "readingSnapshot", ...this.stamp(), ...data,
       fileName: this.source?.path.split("/").at(-1) ?? "",
-      viewKey: this.documentId + "/" + (this.currentKey || "file") + (this.selection ? "@" + this.selection.start + "-" + this.selection.end : "") +
+      macros: !this.pinnedEdit && (this.source?.language === "c" || this.source?.language === "cpp")
+        ? this.macros ?? { active: false, assumptions: "", resolved: 0, unknown: 0, invalid: false } : undefined,
+      viewKey: this.documentId + this.macroKey + "/" + (this.currentKey || "file") + (this.selection ? "@" + this.selection.start + "-" + this.selection.end : "") +
         (data.page && data.page.count > 1 ? "/p" + data.page.index : ""),
       language: this.options.language, reducedMotion: this.options.reducedMotion, panelHover: this.options.panelHover,
       speed: this.options.speed, walk: this.player?.state ?? null, canWalk: !!this.player,

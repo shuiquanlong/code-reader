@@ -1,0 +1,225 @@
+/* Stack at the same size. A display:none ancestor would give the flow's ResizeObserver a zero viewport. */
+.reader-scenes { flex: 1; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; }
+.reader-scene { grid-area: 1 / 1; min-height: 0; display: flex; flex-direction: column; min-width: 0; }
+.reader-scene[aria-hidden="true"], .reader-scene[aria-hidden="true"] * { visibility: hidden !important; }
+.reader-tabs {
+  display: flex; flex: none; align-items: stretch; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--border);
+}
+.reader-tabs button {
+  flex: 1 1 0; max-width: 148px; display: flex; justify-content: center; align-items: center; gap: 5px;
+  color: var(--muted); font-size: 12px; white-space: nowrap; padding: 7px 2px; border-bottom: 2px solid transparent;
+}
+.reader-tabs .codicon { font-size: 14px; }
+@media (max-width: 430px) {
+  .reader-tabs .codicon { display: none; }
+  .reader-tabs { padding-inline: 3px; gap: 1px; }
+}
+@media (max-width: 286px) {
+  .reader-tabs { overflow-x: auto; scrollbar-width: thin; }
+}
+.reader-tabs [aria-pressed="true"] { color: var(--reader-blue); font-weight: 600; border-color: currentColor; }
+.reader-tabs button:not(:disabled):hover { color: var(--reader-blue); background: var(--hover); }
+.reader-tabs + .reader-scenes .reader-meta { padding-block: 6px; }
+.reader-index-note {
+  display: flex; align-items: center; gap: 4px; position: absolute; top: 78px; right: 8px; z-index: 6;
+  padding-left: 8px; background: var(--surface); color: var(--reader-blue); border: 1px solid var(--border);
+  border-radius: 5px; font-size: 12px; box-shadow: var(--shadow);
+}
+.reader-index-note ~ .reader-scenes .reader-meta { padding-block: 6px; }
+.reader-card:has(.reader-definition) .reader-caption { padding-right: 22px; }
+.reader-card .reader-definition {
+  position: absolute; top: 3px; right: 6px; display: grid; place-items: center; width: 20px; height: 20px;
+  border-radius: 4px; color: var(--c-text);
+}
+.reader-definition .codicon { font-size: 14px; }
+.reader-card .reader-definition:hover:not(:disabled) { color: var(--reader-blue); background: var(--surface); }
+.reader-card .reader-definition:disabled { opacity: 0.5; }
+
+.reader-project-status {
+  flex: none; max-height: 35%; overflow-y: auto; padding: 6px 12px 8px; border-bottom: 1px solid var(--border);
+  font-size: 12px; scrollbar-width: thin;
+}
+.reader-project-bar, .reader-project-counts, .reader-project-bar button,
+.reader-project-kind, .reader-project-line, .reader-project-line b, .reader-project-actions,
+.reader-project-details header, .reader-project-route { display: flex; align-items: center; gap: 6px; }
+.reader-project-bar > .codicon { color: var(--reader-blue); }
+.reader-project-bar strong, .reader-project-line span, .reader-project-line strong {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.reader-project-bar button {
+  flex: none; margin-left: auto; padding: 3px 6px; border-radius: 4px;
+  color: var(--reader-blue); background: var(--reader-tint);
+}
+.reader-project-bar button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px currentColor; }
+.reader-project-bar button + button { margin-left: 0; }
+.reader-project[data-view="classes"] .reader-project-bar { flex-wrap: wrap; }
+.reader-project[data-view="classes"] .reader-project-bar strong { flex: 1 1 48px; }
+.reader-project-bar button .codicon, .reader-project-links .codicon { font-size: 13px; }
+.reader-project-counts { flex-wrap: wrap; margin-top: 4px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.reader-project-counts strong { color: var(--cat-warning-text); }
+.reader-project-status progress { display: block; height: 4px; width: 100%; accent-color: var(--reader-blue); margin-top: 6px; }
+.reader-project-status p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reader-project-message { color: var(--muted); }
+.reader-project[data-phase="error"] .reader-project-message { color: var(--cat-warning-text); }
+.reader-project .empty { min-height: 0; flex: 1; }
+.reader-project .empty .codicon { font-size: 25px; }
+.reader-project-canvas { position: relative; flex: 1; min-height: 0; }
+.reader-project-canvas .react-flow__node { pointer-events: all !important; }
+.reader-project-canvas .reader-controls [data-action="locate"] { color: var(--reader-blue); }
+
+.reader-project-node {
+  --node-accent: var(--cat-layer-text);
+  position: relative; width: 100%; height: 100%; border-radius: 8px; background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--node-accent) 40%, var(--border));
+  box-shadow: inset 3px 0 var(--node-accent);
+}
+.reader-project-node[data-kind="file"] { --node-accent: var(--cat-data-text); }
+.reader-project-node:is([data-kind="root"], [data-kind="folder"]) { --node-accent: var(--cat-entity-text); }
+.reader-project-node[data-kind="type"] { --node-accent: var(--cat-service-text); }
+.reader-project-node[data-kind="module"] { --node-accent: var(--cat-entity-text); }
+.reader-project-node[data-kind="step"] { --node-accent: var(--cat-service-text); }
+.reader-architecture .reader-project-bar { flex-wrap: wrap; }
+.reader-architecture .reader-project-bar strong { flex: 1 1 64px; }
+.reader-architecture .reader-project-status { max-height: 42%; }
+.reader-architecture select {
+  width: 100%; margin-top: 7px; padding: 5px; border-radius: 4px; font: inherit; font-weight: 600;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border);
+}
+.reader-architecture-start {
+  display: flex; flex-direction: column; align-items: center; gap: 12px; margin: auto; overflow-y: auto;
+  max-width: 380px; padding: 24px; text-align: center; line-height: 1.6;
+}
+.reader-architecture-start > .codicon { font-size: 34px; color: var(--reader-blue); }
+.reader-architecture-start > strong { font-size: 16px; }
+.reader-architecture-start p, .reader-architecture-start small { color: var(--muted); margin: 0; }
+.reader .reader-architecture-start button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 5px;
+  color: var(--vscode-button-foreground, white); background: var(--vscode-button-background, #235bad);
+}
+.reader .reader-architecture-start button:hover:not(:disabled) { background: var(--vscode-button-hoverBackground, #16488f); }
+.reader .reader-architecture-start button:disabled { opacity: .55; cursor: not-allowed; }
+.reader-project-node[data-kind="unresolved"] { --node-accent: var(--cat-warning-text); border-style: dashed; }
+.reader-project-node[data-current="true"] { --node-accent: var(--reader-blue); background: var(--reader-tint); border-color: var(--node-accent); }
+.reader-project-node[data-selected="true"] { outline: 2px solid var(--reader-blue); outline-offset: 2px; }
+.reader-project-node .reader-project-item {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 20px 22px 19px;
+  width: 100%; height: 100%; border-radius: 7px; padding: 6px 9px 6px 12px; text-align: left;
+}
+.reader-project-item:hover { background: var(--hover); }
+.reader-project-kind { color: var(--node-accent); font-size: 12px; }
+.reader-project-kind b { font-size: 11px; }
+.reader-project-node { container-type: inline-size; }
+@container (max-width: 190px) {
+  .reader:lang(en) .reader-project-kind b { display: none; }
+  .reader-project-node .reader-project-item code { font-size: 13px; }
+}
+.reader-project-kind .codicon { font-size: 14px; }
+.reader-project-item code { font: 600 14px/22px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-project-line { font-size: 12px; color: var(--muted); }
+.reader-project-line strong { color: var(--node-accent); font-weight: 500; }
+.reader-project-line b { flex: none; margin-left: auto; gap: 3px; font-weight: 400; }
+.reader-project-line .codicon { font-size: 12px; }
+.reader-project-actions { position: absolute; top: 4px; right: 5px; gap: 2px; }
+.reader-project-actions .icon-btn { width: 22px; height: 22px; color: var(--node-accent); border-radius: 4px; }
+.reader-project-actions .codicon { font-size: 14px; }
+.reader-project-actions .icon-btn[aria-expanded] { background: color-mix(in srgb, var(--node-accent) 12%, var(--surface)); }
+.reader-project-actions .icon-btn:hover:not(:disabled) { box-shadow: inset 0 0 0 1px currentColor; }
+
+.reader-project-edge .react-flow__edge-path { stroke: var(--edge); stroke-width: 1.5; }
+.reader-project-edge:is([data-kind="call"], [data-kind="candidate"], [data-kind="include"]) .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+}
+.reader-project-edge[data-selected="true"] .react-flow__edge-path { stroke: var(--reader-blue); stroke-width: 2.5; }
+.reader .reader-project-edge-label {
+  position: absolute; pointer-events: all; font-size: 12px; max-width: 112px; padding: 2px 5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px;
+  color: var(--muted); background: var(--surface); border: 1px solid var(--border);
+}
+.reader-project-edge-label .codicon { font-size: 12px; margin-right: 4px; vertical-align: middle; }
+.reader .reader-project-edge-label[data-kind="candidate"] { color: var(--cat-warning-text); }
+.reader-project[data-view="classes"] :is(.reader-project-edge, .reader-project-edge-label) {
+  --relation: var(--cat-layer-text);
+}
+.reader-project[data-view="classes"] :is([data-kind="inherits"], [data-kind="implements"]) { --relation: var(--reader-blue); }
+.reader-project[data-view="classes"] [data-kind="composes"] { --relation: var(--cat-data-text); }
+.reader-project[data-view="classes"] [data-kind="associates"] { --relation: var(--cat-service-text); }
+.reader-project[data-view="classes"] .reader-project-edge[data-selected="false"] .react-flow__edge-path {
+  stroke: var(--relation);
+}
+.reader-project-edge:is([data-kind="depends"], [data-kind="implements"]) .react-flow__edge-path { stroke-dasharray: 5 4; }
+.reader-project[data-view="classes"] .reader-project-edge-label:not(:hover, [data-selected="true"]) {
+  color: var(--relation); border-color: color-mix(in srgb, var(--relation) 42%, var(--border));
+}
+.reader .reader-project-edge-label:is(:hover, [data-selected="true"]) { color: var(--reader-blue); border-color: currentColor; }
+
+.reader-project-details {
+  max-height: 34%; flex: none; padding: 0 10px 8px; border-top: 1px solid var(--border);
+  background: var(--surface); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  font-size: 12px; overflow-wrap: anywhere; user-select: text;
+}
+.reader-project-details header {
+  position: sticky; top: 0; padding: 3px 0; background: var(--surface); color: var(--reader-blue);
+}
+.reader-project-details header strong { flex: 1; min-width: 0; }
+.reader-project-details p { white-space: pre-wrap; margin: 0 0 6px; }
+.reader-project-details p:empty { display: none; }
+.reader-project-route { margin-bottom: 4px; }
+.reader-project-route button { color: var(--reader-blue); overflow-wrap: anywhere; min-width: 0; text-align: left; }
+.reader-project-route button:hover { text-decoration: underline; }
+.reader-project-links button {
+  display: block; width: 100%; text-align: left; cursor: pointer; color: var(--text);
+  background: transparent; border: 0; padding: 5px 6px; border-radius: 4px; overflow-wrap: anywhere;
+}
+.reader-project-links button:hover:not(:disabled) { background: var(--hover); }
+.reader-project-links button + button { border-top: 1px solid var(--border); }
+.reader-project-links code { font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--reader-blue); }
+.reader-project-links button > span { display: block; color: var(--muted); font-size: 12px; white-space: pre-wrap; }
+@media (max-width: 320px) {
+  .reader-tabs .codicon { display: none; }
+  .reader-tabs, .reader-project-status { padding-inline: 5px; }
+  .reader-project-canvas .reader-controls { left: 4px; }
+}
+@media (max-height: 400px) {
+  .reader-project-status { max-height: 28%; }
+  .reader-project-details { max-height: 30%; }
+}
+
+.reader-class-bar {
+  display: flex; align-items: center; gap: 6px; margin: 6px 0 3px; flex-wrap: wrap;
+}
+.reader-class-bar span { color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-class-bar button {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 4px 7px;
+  border: 1px solid var(--border); border-radius: 5px; color: var(--reader-blue); background: var(--reader-tint);
+}
+.reader-class-bar button[data-action="clearClasses"] { color: var(--muted); background: var(--surface); }
+.reader-class-bar button:hover:not(:disabled) { border-color: currentColor; }
+.reader-class-bar .codicon { font-size: 13px; }
+.reader-class-overview { line-height: 1.55; padding: 5px 8px; background: var(--reader-tint); border-radius: 5px; }
+.reader-class-notice { color: var(--cat-warning-text); }
+.reader-project-node .reader-project-item:has(.reader-class-brief) { grid-template-rows: 20px 22px 40px 19px; }
+.reader-class-brief {
+  font-size: 12px; line-height: 18px; overflow: hidden; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-height: 36px; align-self: center;
+}
+.reader-relation-brief {
+  display: block; overflow: hidden; white-space: nowrap; max-width: 128px; text-overflow: ellipsis;
+  font-size: 11px; line-height: 16px; color: var(--text);
+}
+.reader .reader-project-edge-label:has(.reader-relation-brief) { max-width: 142px; }
+.reader-project[data-view="classes"] .reader-project-details { max-height: 48%; }
+.reader-project[data-view="classes"] .reader-project-details header strong { overflow-wrap: anywhere; }
+.reader-class-summary { border-left: 2px solid var(--reader-blue); padding: 3px 8px; background: var(--reader-tint); }
+.reader-class-summary b, .reader-class-overview b, .reader-members b { color: var(--reader-blue); font-weight: 600; }
+.reader-members { margin: 8px 0; }
+.reader-members summary { cursor: pointer; font-weight: 600; padding-block: 4px; }
+.reader-members section { padding-block: 6px; border-top: 1px solid var(--border); }
+.reader-members section > button {
+  display: flex; width: 100%; align-items: baseline; text-align: left; gap: 6px; padding: 3px 0;
+}
+.reader-members button:hover:not(:disabled) { background: var(--hover); }
+.reader-members code { flex: 1; font: 12px/1.5 var(--mono); min-width: 0; overflow-wrap: anywhere; }
+.reader-members em { font-style: normal; color: var(--muted); }
+.reader-members small { font-size: 11px; color: var(--reader-blue); white-space: nowrap; }
+.reader-members small .codicon { vertical-align: middle; font-size: 12px; }
+.reader-members section p { margin: 3px 0; overflow-wrap: anywhere; line-height: 1.55; }

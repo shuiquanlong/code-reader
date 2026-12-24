@@ -1,16 +1,25 @@
+import { isAbsolute } from "node:path";
 import * as vscode from "vscode";
-import type { Params, ReadingAi, WalkAction } from "@tracer/core";
-import { createReadingDocument, languageById, languageForPath } from "@tracer/core/engine";
+import type { Params, ProjectState, ReadingAi, WalkAction } from "@tracer/core";
+import { ProjectController } from "./projectController";
+import { AiCache } from "./aiCache";
+import { ArchitectureService } from "./architectureService";
+import { ModuleAccess } from "./moduleAccess";
+import { ReadingTasks } from "./readingTasks";
+import { chooseReadingMacros } from "./macros";
+import { createReadingDocument, LANGUAGES, languageById, languageForPath } from "@tracer/core/engine";
 import type { FlowService } from "../flowService";
 import { serve } from "../rpc";
 import { currentTheme, onThemeChange } from "../theme";
 import { webviewHtml, webviewOptions } from "../webview";
 import { Navigation } from "./navigation";
 import { CopilotSummaries } from "./copilot";
+import { ElixirOutline } from "./elixir";
 import { ReadingSession, stampOf, type Preferences, type Source } from "./session";
 
 export interface ReadingTestApi {
-  status(): (ReturnType<ReadingSession["status"]> & { ready: boolean; visible: boolean; htmlLoads: number; ai?: ReadingAi }) | undefined;
+  status(): (ReturnType<ReadingSession["status"]> & { ready: boolean; visible: boolean; htmlLoads: number; ai?: ReadingAi; project?: ProjectState }) | undefined;
+  project(request: Params<"readingProject">): Promise<boolean>;
   reveal(request: Params<"revealNode">): Promise<boolean>;
   pin(value: boolean): void;
   action(action: WalkAction): boolean;
@@ -38,7 +47,7 @@ function eligible(editor: vscode.TextEditor | undefined): editor is vscode.TextE
   if (group?.activeTab?.input instanceof vscode.TabInputTextDiff) return false;
   const { languageId, fileName } = editor.document;
   if (languageId === "plaintext") return false;
-  return !!(languageById(languageId) ?? languageForPath(fileName))?.functions.length;
+  return !!(languageById(languageId) ?? languageForPath(fileName));
 }
 
 function sourceOf(doc: vscode.TextDocument, offset: number): Source {
@@ -65,22 +74,40 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
   private panel?: vscode.WebviewPanel;
   private session?: ReadingSession;
   private summaries?: CopilotSummaries;
+  private projects?: ProjectController;
   private editor?: vscode.TextEditor;
   private previousColumn?: vscode.ViewColumn;
   private lastActive?: vscode.TextEditor;
   private ready = false;
   private htmlLoads = 0;
   private readonly navigation = new Navigation();
+  private readonly cache?: AiCache;
+  private readonly architecture?: ArchitectureService;
+  private readonly tasks: ReadingTasks;
+  private readonly modules: ModuleAccess;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly service: Pick<FlowService, "getEngine">,
     private readonly output: vscode.OutputChannel,
-  ) {}
+  ) {
+    this.modules = new ModuleAccess(vscode, context.globalState, context.secrets);
+    this.tasks = new ReadingTasks(vscode, context.languageModelAccessInformation);
+    // Desktop VS Code may expose the local profile as vscode-userdata:.
+    const storage = context.globalStorageUri;
+    if (storage && (storage.scheme === "file" || storage.scheme === "vscode-userdata") &&
+        !storage.authority && isAbsolute(storage.fsPath) && !/^[/\\]{2}/.test(storage.fsPath)) {
+      this.cache = new AiCache(() => vscode.workspace.getConfiguration("codeReader")
+        .inspect<string>("ai.cacheDirectory")?.globalValue?.trim() || storage.fsPath);
+      this.architecture = new ArchitectureService(vscode, context.extensionPath, this.cache,
+        () => this.editor?.viewColumn ?? this.previousColumn ?? vscode.ViewColumn.One, context.languageModelAccessInformation);
+    }
+  }
 
   status() {
     if (!this.session) return undefined;
-    return { ...this.session.status(), ai: this.summaries?.status(), visible: !!this.panel?.visible, ready: this.ready, htmlLoads: this.htmlLoads };
+    return { ...this.session.status(), ai: this.summaries?.status(), project: this.projects?.status(),
+      visible: !!this.panel?.visible, ready: this.ready, htmlLoads: this.htmlLoads };
   }
 
   private pending?: { editor: vscode.TextEditor; range: vscode.Selection };
@@ -88,7 +115,7 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
     const editor = vscode.window.activeTextEditor;
     if (!eligible(editor) || editor.selection.isEmpty || this.session?.locked) {
       void vscode.window.showInformationMessage(preferences().language === "en" ?
-        "Unlock the reader and select statements within one C/C++ function." : "请解锁跟随，在同一 C/C++ 函数中选择语句。");
+        "Unlock the reader and select statements within one function." : "请解锁跟随，在同一函数中选择语句。");
       return;
     }
     this.pending = { editor, range: editor.selection };
@@ -123,12 +150,16 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
   }
   page(request: Params<"readingPage">) { return this.session?.page(request) ?? false; }
   ai(request: Params<"readingAi">) { return this.summaries?.action(request) ?? false; }
+  async project(request: Params<"readingProject">) { return this.projects?.action(request) ?? false; }
   hover(doc: vscode.TextDocument, position: vscode.Position) {
     const current = this.session?.position;
     if (!current || doc.isClosed || current.uri !== doc.uri.toString() || current.version !== doc.version ||
         current.language !== doc.languageId || !this.panel?.visible) return;
-    const text = this.session?.summary(doc.offsetAt(position));
-    if (text) return new vscode.Hover(new vscode.MarkdownString().appendText(text));
+    const text = (doc.languageId === "elixir" ? undefined : this.projects?.hover(doc, position)) ??
+      this.session?.summary(doc.offsetAt(position));
+    const hint = this.summaries?.editorHint(doc.offsetAt(position));
+    const content = [text, hint].filter(Boolean).join("\n\n");
+    if (content) return new vscode.Hover(new vscode.MarkdownString().appendText(content));
   }
 
   async start() {
@@ -179,15 +210,34 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
     const session: ReadingSession = new ReadingSession(
       async s => createReadingDocument(await this.service.getEngine(), s.path, s.read(), s.language, preferences().language === "en"),
       event => {
-        if (event.type === "readingSnapshot") event.ai = summaries.attach(event);
+        if (event.type === "readingSnapshot") {
+          event.ai = summaries.attach(event);
+          event.project = projects.attach(event);
+          summaries.restoreClasses(event.project.classes);
+          event.ai = summaries.status();
+        }
         if (event.type === "readingState" && event.busy) summaries.detach();
         server.emit(event);
         if (event.type !== "focusChanged") update();
       }, this.context.extensionMode === vscode.ExtensionMode.Test, preferences(),
+      (source, en, update) => new ElixirOutline(vscode, source, en, update),
     );
     this.session = session;
-    const summaries: CopilotSummaries = new CopilotSummaries(vscode, session, event => server.emit(event));
+    const column = () => this.editor?.viewColumn ?? this.previousColumn ?? vscode.ViewColumn.One;
+    const summaries: CopilotSummaries = new CopilotSummaries(vscode, session, event => server.emit(event), this.tasks,
+      { secrets: this.context.secrets, cache: this.cache,
+        architecture: this.architecture, modules: this.modules,
+        graph: (view, generation) => projects.graphSource(view, generation),
+        context: () => projects.aiContext(() => this.service.getEngine()),
+        classes: (key, selected) => projects.classSource(key, selected) });
     this.summaries = summaries;
+    const projects: ProjectController = new ProjectController(vscode, this.context.extensionPath, session,
+      event => {
+        server.emit(event);
+        if (event.type === "readingProject" && event.project.phase === "ready") summaries.restoreClasses(event.project.classes);
+      }, column,
+      () => summaries.invalidateContext());
+    this.projects = projects;
     const server = serve(panel.webview, {
       init: async () => ({ mode: "reading", ...currentTheme() }),
       readingReady: async () => {
@@ -204,6 +254,8 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
       walkSpeed: async request => session.speed(request),
       readingPage: async request => session.page(request),
       readingAi: async request => summaries.action(request),
+      readingMacros: request => chooseReadingMacros(vscode, session, request),
+      readingProject: request => projects.action(request),
       revealNode: request => this.reveal(request),
       readingFrame: async frame => { session.receiveFrame(frame); return null; },
     }, message => this.output.appendLine("[reading] " + message));
@@ -212,21 +264,28 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
     const registerHover = () => {
       hoverProvider?.dispose();
       if (vscode.workspace.getConfiguration("codeReader").get<boolean>("hover.editorEnabled", false)) {
-        hoverProvider = vscode.languages.registerHoverProvider(["c", "cpp"], {
+        hoverProvider = vscode.languages.registerHoverProvider([...LANGUAGES.map(l => l.id), "typescriptreact", "javascriptreact"], {
           provideHover: (doc, pos) => this.hover(doc, pos),
         });
       }
     };
     registerHover();
     const listeners = [
-      server, summaries, session, decoration, { dispose: () => hoverProvider?.dispose() },
-      vscode.workspace.onDidChangeWorkspaceFolders(() => summaries.reset()),
-      vscode.workspace.onDidGrantWorkspaceTrust(() => summaries.reset()),
+      server, summaries, projects, session, decoration, { dispose: () => hoverProvider?.dispose() },
+      vscode.workspace.onDidChangeWorkspaceFolders(() => { summaries.reset(); projects.reset(); session.refreshElixir(); }),
+      vscode.workspace.onDidGrantWorkspaceTrust(() => { summaries.reset(); projects.reset(); session.refreshElixir(); }),
       vscode.workspace.onDidSaveTextDocument(doc => {
-        if (doc.uri.path.endsWith("/.gitignore")) summaries.reset();
+        if (doc.uri.path.endsWith("/.gitignore")) { summaries.reset(); session.refreshElixir(); }
       }),
       vscode.workspace.onDidChangeConfiguration(e => {
-        if (e.affectsConfiguration("codeReader.ai.mode") || e.affectsConfiguration("codeReader.ai.excludeGlobs")) summaries.reset();
+        if (["codeReader.calls", "codeReader.index", "files.associations"].some(k => e.affectsConfiguration(k))) {
+          projects.reset();
+          session.refreshElixir();
+        }
+        if (["ai.mode", "ai.excludeGlobs", "ai.cacheDirectory", "index.excludeGlobs"].some(k => e.affectsConfiguration("codeReader." + k))) {
+          summaries.reset();
+          summaries.restoreClasses(projects.status().classes);
+        }
         else if (e.affectsConfiguration("codeReader.ai.skipConfirmation")) summaries.confirmationChanged();
         if (!["language", "reducedMotion", "walkthrough", "hover"].some(k => e.affectsConfiguration("codeReader." + k))) return;
         registerHover();
@@ -260,6 +319,7 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
         if (session.position?.uri !== doc.uri.toString()) return;
         this.navigation.cancel();
         this.editor = undefined;
+        projects.dispose();
         session.clear(preferences().language === "en" ? "Document closed. Open a source file to continue." : "文档已关闭。请打开源文件继续阅读。");
       }),
       vscode.workspace.onDidOpenTextDocument(doc => {
@@ -272,7 +332,7 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
         visible = panel.visible;
         this.navigation.cancel();
         void vscode.commands.executeCommand("setContext", "codeReader.panelVisible", visible);
-        if (!visible) { summaries.detach(); session.hide(); update(); }
+        if (!visible) { summaries.detach(); projects.dispose(); session.hide(); update(); }
         else if (this.ready) this.resume();
       }),
     ];
@@ -282,7 +342,7 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
       for (const item of listeners) item.dispose();
       if (this.panel !== panel) return;
       this.navigation.cancel();
-      this.panel = this.summaries = this.session = this.editor = this.lastActive = undefined;
+      this.panel = this.summaries = this.projects = this.session = this.editor = this.lastActive = undefined;
       this.previousColumn = this.pending = undefined;
       void vscode.commands.executeCommand("setContext", "codeReader.walkthroughActive", false);
       void vscode.commands.executeCommand("setContext", "codeReader.panelVisible", false);
@@ -326,7 +386,10 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
     if (this.session?.locked && this.session.position?.uri !== editor.document.uri.toString()) return;
     this.editor = editor;
     this.previousColumn = editor.viewColumn;
-    if (this.ready) this.session?.move(input(editor));
+    if (this.ready) {
+      this.session?.move(input(editor));
+      this.projects?.followType();
+    }
   }
 
   pin(value: boolean) {
@@ -336,7 +399,8 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
 
   async reveal(request: Params<"revealNode">) {
     const session = this.session;
-    const range = session?.reveal(request);
+    const ai = this.summaries?.status();
+    const range = session?.reveal(request, ai?.visible && ai.mode !== "off" ? ai.outline : undefined);
     const source = session?.position;
     let editor = this.editor;
     if (!range || !session || !source || !editor || !this.panel?.visible) return false;
@@ -366,5 +430,10 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
     return true;
   }
 
-  dispose() { this.panel?.dispose(); }
+  closePanel() { this.panel?.dispose(); }
+  dispose() {
+    this.closePanel();
+    this.tasks.dispose();
+    this.architecture?.dispose();
+  }
 }

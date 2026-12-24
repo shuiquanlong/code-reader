@@ -4,8 +4,8 @@ import type { AiItem } from "@tracer/core";
 import { Icon, IconButton } from "../ui/Icon";
 import { Labels } from "./labels";
 
-export function DetailDialog({ title, label, close, children, usage }: {
-  title: string; label: string; close: () => void; children: ReactNode; usage?: boolean;
+export function DetailDialog({ title, label, close, children, usage, icon }: {
+  title: string; label: string; close: () => void; children: ReactNode; usage?: boolean; icon?: string;
 }) {
   const t = useContext(Labels).ai;
   const ref = useRef<HTMLDialogElement>(null);
@@ -18,7 +18,7 @@ export function DetailDialog({ title, label, close, children, usage }: {
     <dialog className={usage ? "reader-ai-detail reader-usage" : "reader-ai-detail"} ref={ref}
       onCancel={close} aria-label={label} onClick={event => event.stopPropagation()}>
       <header>
-        <span><Icon name={usage ? "book" : "sparkle"} /> {title}</span>
+        <span><Icon name={icon ?? (usage ? "book" : "sparkle")} /> {title}</span>
         <IconButton icon="close" label={t.close} onClick={close} />
       </header>
       {children}

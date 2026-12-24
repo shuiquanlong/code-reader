@@ -1,8 +1,8 @@
 {
   "name": "code-reader-local",
   "displayName": "Code Reader",
-  "description": "Read C/C++ flowcharts and generate optional summaries with local models, VS Code providers or manual JSON tasks.",
-  "version": "0.5.4",
+  "description": "Explore multilingual flowcharts, switch between stages and code, follow calls and optionally request AI explanations.",
+  "version": "0.10.1",
   "publisher": "local-dev",
   "license": "MIT",
   "repository": {
@@ -23,6 +23,12 @@
     "onCustomEditor:codeReader.flowEditor"
   ],
   "contributes": {
+    "languages": [
+      { "id": "kotlin", "aliases": ["Kotlin", "kotlin"], "extensions": [".kt", ".kts"] },
+      { "id": "scala", "aliases": ["Scala", "scala"], "extensions": [".scala", ".sc"] },
+      { "id": "zig", "aliases": ["Zig", "zig"], "extensions": [".zig"] },
+      { "id": "elixir", "aliases": ["Elixir", "elixir"], "extensions": [".ex", ".exs"] }
+    ],
     "commands": [
       {
         "command": "codeReader.startReading",
@@ -85,7 +91,7 @@
       "editor/title": [
         {
           "command": "codeReader.startReading",
-          "when": "(editorLangId == c || editorLangId == cpp) && !isInDiffEditor && !codeReader.readingOpen",
+          "when": "editorLangId =~ /^(c|cpp|python|javascript|javascriptreact|typescript|typescriptreact|java|csharp|go|rust|kotlin|php|ruby|swift|scala|dart|lua|zig|elixir)$/ && !isInDiffEditor && !codeReader.readingOpen",
           "group": "navigation@9"
         }
       ],
@@ -104,7 +110,7 @@
         {
           "command": "codeReader.readSelection",
           "group": "2",
-          "when": "editorHasSelection && (editorLangId == c || editorLangId == cpp) && !isInDiffEditor"
+          "when": "editorHasSelection && editorLangId =~ /^(c|cpp|python|javascript|javascriptreact|typescript|typescriptreact|java|csharp|go|rust|kotlin|php|ruby|swift|scala|dart|lua|zig)$/ && !isInDiffEditor"
         }
       ],
       "commandPalette": [
@@ -114,7 +120,7 @@
         },
         {
           "command": "codeReader.readSelection",
-          "when": "editorHasSelection && (editorLangId == c || editorLangId == cpp) && !isInDiffEditor"
+          "when": "editorHasSelection && editorLangId =~ /^(c|cpp|python|javascript|javascriptreact|typescript|typescriptreact|java|csharp|go|rust|kotlin|php|ruby|swift|scala|dart|lua|zig)$/ && !isInDiffEditor"
         },
         {
           "command": "codeReader.chooseBranch",
@@ -225,7 +231,7 @@
         },
         "codeReader.ai.mode": {
           "type": "string",
-          "enum": ["off", "manual"],
+          "enum": ["off", "manual", "hover", "auto"],
           "default": "off",
           "scope": "application",
           "description": "%reading.ai.mode%"
@@ -242,12 +248,62 @@
           "scope": "application",
           "description": "%reading.ai.skipConfirmation%"
         },
+        "codeReader.ai.autoRepair": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%reading.ai.autoRepair%"
+        },
+        "codeReader.ai.readingTimeoutMinutes": {
+          "type": "integer",
+          "scope": "application",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "%reading.ai.readingTimeoutMinutes%"
+        },
+        "codeReader.ai.architectureTimeoutMinutes": {
+          "type": "integer",
+          "scope": "application",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "%reading.ai.architectureTimeoutMinutes%"
+        },
+        "codeReader.ai.cacheDirectory": {
+          "type": "string",
+          "scope": "application",
+          "default": "",
+          "description": "%reading.ai.cacheDirectory%"
+        },
         "codeReader.ai.excludeGlobs": {
           "type": "array",
           "items": { "type": "string" },
           "default": [],
           "scope": "application",
           "description": "%reading.ai.excludeGlobs%"
+        },
+        "codeReader.calls.providerMode": {
+          "type": "string",
+          "enum": ["lsp-with-static-fallback", "static-only"],
+          "default": "lsp-with-static-fallback",
+          "scope": "resource",
+          "description": "%reading.calls.providerMode%"
+        },
+        "codeReader.calls.timeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 15000,
+          "default": 5000,
+          "scope": "resource",
+          "description": "%reading.calls.timeoutMs%"
+        },
+        "codeReader.index.excludeGlobs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "description": "%reading.index.excludeGlobs%"
         },
         "codeReader.hover.panelEnabled": {
           "type": "boolean",
@@ -309,6 +365,9 @@
       "supported": "limited",
       "description": "%reading.trust%",
       "restrictedConfigurations": [
+        "codeReader.calls.providerMode",
+        "codeReader.calls.timeoutMs",
+        "codeReader.index.excludeGlobs",
         "codeReader.theme",
         "codeReader.language",
         "codeReader.reducedMotion",
@@ -318,6 +377,10 @@
         "codeReader.ai.mode",
         "codeReader.ai.confirmBeforeSend",
         "codeReader.ai.skipConfirmation",
+        "codeReader.ai.autoRepair",
+        "codeReader.ai.readingTimeoutMinutes",
+        "codeReader.ai.architectureTimeoutMinutes",
+        "codeReader.ai.cacheDirectory",
         "codeReader.ai.excludeGlobs",
         "codeReader.hover.editorEnabled"
       ]

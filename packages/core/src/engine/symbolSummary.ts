@@ -1,5 +1,8 @@
 import type { Node } from "web-tree-sitter";
 import type { NodeSourceSpan } from "../protocol/reading";
+import type { LanguageSpec } from "./languages";
+import { functionLabel, nameOf } from "./facts";
+import { portableBody } from "./portableSyntax";
 
 export interface ReadingSymbol {
   start: number;
@@ -43,32 +46,36 @@ export function leading(node: Node, text: string, limit = 480) {
 }
 
 /** File-local evidence only. A spelling match is never presented as overload resolution. */
-export function fileSummaries(root: Node, text: string, en: boolean) {
+export function fileSummaries(root: Node, text: string, en: boolean, portable?: LanguageSpec) {
   const symbols: ReadingSymbol[] = [];
   const names = new Map<string, ReadingSymbol[]>();
   const definitions = new Map<number, ReadingSymbol>();
-  for (const n of root.descendantsOfType(["function_definition", "declaration", "field_declaration",
-    "struct_specifier", "class_specifier", "union_specifier"])) {
-    if (!n || n.isMissing) continue;
-    const type = n.type.endsWith("_specifier");
-    const name = type ? n.childForFieldName("name")?.text : cName(n);
+  const kinds = portable ? [...portable.functions, ...Object.keys(portable.types)]
+    : ["function_definition", "declaration", "field_declaration", "struct_specifier", "class_specifier", "union_specifier"];
+  for (const n of root.descendantsOfType(kinds)) {
+    if (!n?.isNamed || n.isMissing) continue;
+    const type = portable ? !!portable.types[n.type] : n.type.endsWith("_specifier");
+    const name = portable ? (type ? nameOf(n) : functionLabel(n)) : type ? n.childForFieldName("name")?.text : cName(n);
     if (!name) continue;
-    const body = n.childForFieldName("body");
-    const kind = type ? (en ? "Type" : "类型") : n.type === "function_definition" ? (en ? "Definition" : "函数定义") : (en ? "Declaration" : "函数声明");
+    const body = portable && !type ? portableBody(portable, n) : n.childForFieldName("body");
+    const defined = portable ? !!body : n.type === "function_definition";
+    const kind = type ? (en ? "Type" : "类型") : defined ? (en ? "Definition" : "函数定义") : (en ? "Declaration" : "函数声明");
     const base = n.parent?.type === "template_declaration" ? n.parent : n;
     const line = n.startPosition.row + 1;
-    const end = n.type === "function_definition" ? signatureEnd(n) : body?.startIndex;
+    const end = !portable && defined ? signatureEnd(n) : body?.startIndex;
     const signature = text.slice(base.startIndex, Math.min(end ?? n.endIndex, base.startIndex + 420)).replace(/\s+/g, " ").trim();
     const comment = leading(base, text);
-    const info = [(en ? "Current file" : "仅当前文件") + " · " + kind + " · L" + line + "–" + (n.endPosition.row + 1), signature];
+    const last = body && body.endIndex > n.endIndex ? body : n;
+    const info = [(en ? "Current file" : "仅当前文件") + " · " + kind + " · L" + line + "–" + (last.endPosition.row + 1), signature];
     if (type && body) {
-      const members = body.namedChildren.filter((m): m is Node => m?.type === "field_declaration" || m?.type === "function_definition");
+      const members = body.namedChildren.filter((m): m is Node => !!m && (m.type === "field_declaration" ||
+        (portable ? portable.functions.includes(m.type) : m.type === "function_definition")));
       const list = members.slice(0, 8).map(m => text.slice(m.startIndex, Math.min(m.childForFieldName("body")?.startIndex ?? m.endIndex,
         m.startIndex + 80)).trim().replace(/\s+/g, " "));
       if (list.length) info.push((en ? "Members · " : "成员 · ") + list.join("  ") + (members.length > 8 ? " …" : ""));
     }
     info.push(comment ? (en ? "Comment · " : "前导注释 · ") + comment : en ? "No leading comment" : "无前导注释");
-    const item = { name, start: n.startIndex, end: n.endIndex, kind, line, summary: info.join("\n") };
+    const item = { name, start: n.startIndex, end: last.endIndex, kind, line, summary: info.join("\n") };
     symbols.push(item);
     definitions.set(item.start, item);
     const short = name.split("::").at(-1) ?? name;
@@ -85,7 +92,7 @@ export function fileSummaries(root: Node, text: string, en: boolean) {
   }
   function entryDefinition(fn: Node) {
     const definition = definitions.get(fn.startIndex);
-    if (definition?.end === fn.endIndex) return definition.summary;
+    if (definition && (definition.end === fn.endIndex || portable?.id === "dart")) return definition.summary;
     const end = signatureEnd(fn);
     if (end === undefined) return;
     const lambda = fn.type === "lambda_expression";
@@ -111,7 +118,7 @@ export function fileSummaries(root: Node, text: string, en: boolean) {
   }
   function hover(offset: number) {
     const n = root.descendantForIndex(offset);
-    if (!n || !/identifier$/.test(n.type)) return;
+    if (!n || !/(?:identifier|^name|^constant)$/.test(n.type)) return;
     return candidate(n.text) ?? (n.type === "type_identifier" ? (en ?
       "Current file · " + n.text + " · No declaration available" :
       "仅当前文件 · " + n.text + " · 未获取声明") : undefined);

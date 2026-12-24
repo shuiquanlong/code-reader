@@ -1,6 +1,7 @@
 # Ship only the built extension, the webview bundle and the manifest/readme.
 **
 !dist/extension.js
+!dist/indexWorker.js
 !dist/webview/**
 !dist/grammars/**
 !package.json

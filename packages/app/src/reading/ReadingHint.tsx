@@ -10,8 +10,13 @@ export function ReadingHint({ root }: { root: RefObject<HTMLElement> }) {
     if (!container) return;
     let closing: number | undefined;
     let anchor: HTMLElement | null = null;
+    const updates = new MutationObserver(() => {
+      const text = anchor?.dataset.summary;
+      setHint(previous => previous && text ? { ...previous, text } : undefined);
+    });
     const hide = () => {
       window.clearTimeout(closing);
+      updates.disconnect();
       anchor = null;
       setHint(undefined);
     };
@@ -33,6 +38,8 @@ export function ReadingHint({ root }: { root: RefObject<HTMLElement> }) {
       hide();
       if (!target.dataset.summary) return;
       anchor = target;
+      // A language provider can finish after the pointer has already stopped on a project node.
+      updates.observe(target, { attributes: true, attributeFilter: ["data-summary"] });
       const text = target.dataset.summary;
       const rect = target.getBoundingClientRect();
       setHint({ x: rect.left, top: rect.top, bottom: rect.bottom, text });
@@ -62,6 +69,7 @@ export function ReadingHint({ root }: { root: RefObject<HTMLElement> }) {
     window.addEventListener("blur", hide);
     return () => {
       window.clearTimeout(closing);
+      updates.disconnect();
       container.removeEventListener("mouseover", enter);
       container.removeEventListener("mouseout", leave);
       container.removeEventListener("focusin", enter);

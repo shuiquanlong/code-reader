@@ -8,6 +8,7 @@ import { caption, groupedInitializers, Labels } from "./labels";
 import { callSegments } from "./calls";
 import { SummaryExpand } from "./ReadingSummary";
 import { UsageButton } from "./ReadingUsage";
+import { DefinitionButton } from "./ProjectDefinition";
 import { NO_SUMMARIES, SUMMARY_HEIGHT, summaryHint, type NodeSummaries, type Summaries } from "./summary";
 
 export type ReaderNode = Node<{ node: DiagramNode; source?: NodeSourceSpan; pageIndex?: number }>;
@@ -71,6 +72,20 @@ const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, 
     reveal({ nodeId: node.id, spanIndex: span.spanIndex, callId: callId ?? (active === span ? cursor?.callId : undefined) });
   }
 
+  if (typeof node.aiStage === "number") {
+    const stageIcon = node.kind === "decision" ? "git-merge" : node.kind === "end" ? "check" : "sparkle";
+    return <div className={`reader-card reader-ai-stage cat-${paletteOf(node).family}`}
+      data-focus={!!cursor} data-selected={selected} data-node-id={node.id} data-kind={node.kind}>
+      <Handles />
+      <button className="reader-main nodrag nopan" type="button" disabled={!reveal}
+        onClick={() => reveal?.({ nodeId: node.id })}>
+        <span className="reader-caption"><Icon name={stageIcon} />AI · {String(node.aiStage).padStart(2, "0")}
+          <span className="reader-line">L{String(node.aiLine)}</span></span>
+        <strong>{node.title}</strong>
+        {node.subtitle && <span className="reader-stage-detail">{node.subtitle}</span>}
+      </button>
+    </div>;
+  }
   const line = (highlighted ?? first)?.line ?? node.source?.line;
   const label = pageIndex !== undefined ? t.jump(pageIndex + 1)
     : node.kind === "start" ? node.title : first?.text ?? node.title;
@@ -81,7 +96,7 @@ const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, 
   const hint = summaryHint(card, definition);
   return (
     <div className={`reader-card cat-${color}`} data-focus={!!cursor} data-selected={selected} data-kind={node.kind}
-      data-walk={!!walk} data-page={pageIndex} data-summary={merged ? undefined : hint}>
+      data-walk={!!walk} data-page={pageIndex} data-node-id={node.id} data-summary={merged ? undefined : hint}>
       <Handles />
       <button className="reader-main nodrag nopan" type="button"
         disabled={pageIndex !== undefined ? !changePage : !reveal || !first}
@@ -95,6 +110,7 @@ const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, 
           ? label : <SourceText span={first} focus={cursor} source={source} />}</code>}
       </button>
       {usage && <UsageButton usage={usage} line={line} item={card} />}
+      {pageIndex === undefined && !usage && source && <DefinitionButton source={source} />}
       {merged && source && (
         <div className="reader-rows nowheel nodrag nopan" ref={list}>
           {spans.map(span => {

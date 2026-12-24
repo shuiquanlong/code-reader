@@ -14,7 +14,7 @@ const validId = (id: unknown): id is string => typeof id === "string" && !!id.tr
   !/[\p{Cc}\p{Cf}]|(?:^|[:/-])cloud(?:$|[:/-])/iu.test(id);
 
 // The webview cannot supply a host, path, model ID or request body. No redirects or proxy settings.
-function call(server: Server, token: Token, message?: { id: string; prompt: string }): Promise<unknown> {
+function call(server: Server, token: Token, message?: { id: string; prompt: string }, timeoutMs = 5000): Promise<unknown> {
   if (!portOK(server.port) || token.isCancellationRequested) throw new SummaryError("local");
   const native = server.service === "Ollama";
   const path = native ? message ? "/api/chat" : "/api/tags" : message ? "/v1/chat/completions" : "/v1/models";
@@ -29,7 +29,12 @@ function call(server: Server, token: Token, message?: { id: string; prompt: stri
       headers: body ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } : {},
     }, res => {
       res.on("error", fail);
-      if (res.statusCode !== 200) { res.destroy(); fail(); return; }
+      if (res.statusCode !== 200) {
+        if (res.statusCode === 408 || res.statusCode === 504) reject(new SummaryError("serviceTimeout"));
+        else fail();
+        res.destroy();
+        return;
+      }
       let bytes = 0;
       const chunks: Buffer[] = [];
       res.on("data", (chunk: Buffer) => {
@@ -42,10 +47,10 @@ function call(server: Server, token: Token, message?: { id: string; prompt: stri
         catch { reject(new SummaryError("invalid", "json")); }
       });
     });
-    const timer = setTimeout(() => {
-      reject(new SummaryError("timeout"));
+    const timer = timeoutMs > 0 ? setTimeout(() => {
+      reject(new SummaryError(message ? "timeout" : "discoveryTimeout"));
       req.destroy();
-    }, message ? 120000 : 5000);
+    }, timeoutMs) : undefined;
     const cancellation = token.onCancellationRequested(() => { req.destroy(); fail(); });
     req.once("close", () => { clearTimeout(timer); cancellation.dispose(); });
     req.on("error", fail);
@@ -86,9 +91,9 @@ export async function chooseLocal(api: Api, token: Token, en: boolean, direct = 
     : en ? "Choose a local model" : "选择本地模型", ignoreFocusOut: true }))?.model;
 }
 
-export async function queryLocal(model: LocalModel, input: string, token: Token): Promise<string> {
+export async function queryLocal(model: LocalModel, input: string, token: Token, timeoutMs = 120_000): Promise<string> {
   if (!validId(model.id)) throw new SummaryError("local");
-  const result = await call(model, token, { id: model.id, prompt: input }) as {
+  const result = await call(model, token, { id: model.id, prompt: input }, timeoutMs) as {
     message?: { content?: unknown }; choices?: { message?: { content?: unknown } }[];
   } | null;
   const text = model.service === "Ollama" ? result?.message?.content : result?.choices?.[0]?.message?.content;

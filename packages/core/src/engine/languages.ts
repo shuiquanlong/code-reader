@@ -35,6 +35,8 @@ export type LanguageSpec = {
   grammar: string; // tree-sitter-<grammar>.wasm
   extensions: string[];
   tier: "deep" | "standard";
+  /** Reading support is independent of the upstream import resolver's tier. */
+  readingTier?: "A" | "B" | "C" | "D";
   resolution: Resolution;
   functions: string[];
   types: Record<string, TypeKind>;
@@ -423,8 +425,29 @@ function includePath(n: Node): string[] {
 }
 
 const BY_EXTENSION = new Map(LANGUAGES.flatMap((l) => l.extensions.map((e) => [e, l] as const)));
+const primary = new Set<LangId>(["python", "javascript", "typescript", "tsx", "java", "csharp", "go", "rust"]);
+for (const spec of LANGUAGES) {
+  spec.readingTier = !spec.functions.length ? "D" : spec.id === "c" || spec.id === "cpp" ? "A"
+    : primary.has(spec.id) ? "B" : "C";
+}
+
 export const languageForPath = (path: string): LanguageSpec | undefined => {
   const dot = path.lastIndexOf(".");
-  return dot < 0 ? undefined : BY_EXTENSION.get(path.slice(dot).toLowerCase());
+  if (dot < 0) return;
+  if (path.slice(dot) === ".C") return BY_EXTENSION.get(".cpp");
+  return BY_EXTENSION.get(path.slice(dot).toLowerCase());
 };
-export const languageById = (id: string): LanguageSpec | undefined => LANGUAGES.find((l) => l.id === id);
+const BY_ID = new Map<string, LanguageSpec>(LANGUAGES.map(l => [l.id, l]));
+for (const [editor, grammar] of [["typescriptreact", "tsx"], ["javascriptreact", "javascript"], ["c_sharp", "csharp"]] as const) {
+  const spec = BY_ID.get(grammar);
+  if (spec) BY_ID.set(editor, spec);
+}
+export const languageById = (id: string): LanguageSpec | undefined => BY_ID.get(id);
+
+/** A capability means a tested subset of syntax. It never implies complete language semantics. */
+export function readingCapabilities(id: string) {
+  const spec = languageById(id);
+  const tier = spec?.readingTier ?? "D";
+  const flow = tier !== "D" && !!spec?.functions.length;
+  return { tier, flow, navigate: flow, walkthrough: flow && !!spec?.control.if.length, hover: flow };
+}

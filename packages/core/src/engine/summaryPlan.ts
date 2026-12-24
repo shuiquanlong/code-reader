@@ -2,6 +2,8 @@ import type { Node } from "web-tree-sitter";
 import type { NodeSourceSpan } from "../protocol/reading";
 import type { SemanticFlow } from "./control";
 import { signatureEnd } from "./symbolSummary";
+import type { LanguageSpec } from "./languages";
+import { portableBody, portableLoop } from "./portableSyntax";
 
 export type SummaryTarget = { nodeId: string; spanIndex?: number; kind: string; line: number; code: string };
 export type SummaryPlan = {
@@ -18,11 +20,15 @@ function invalid(): never {
 }
 
 /** Local, conservative screen. The host checks the final request and file policy separately. */
-function check(code: string): string {
+function check(code: string, jsx = false): string {
   const path = /(?:^|[^\w])[a-z]:[\\/]|\\\\[\w.$-]+[\\/]|file:\/\/|["'(=<>]\s*\/(?![/*\s])|(?:^|\s)\/[\w.-]+\//i;
   const credential = /-----BEGIN [\w ]*PRIVATE KEY-----|(?:api[_-]?key|access[_-]?key|token|secret|pass(?:word|wd)|authorization|cookie)\s*["']?\s*[:=]\s*(?:u8|[LuUR])?["']|bearer\s+[\w.-]+|\b(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]{12,}|#\s*define\s+\w*(?:token|secret|password|api_key)\s+\S/i;
   const address = /\b(?:10|127|192\.168|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.(?:\d{1,3}\.){1,2}\d{1,3}\b/;
-  if (!code || path.test(code) || credential.test(code) || address.test(code) || code.includes("\0")) invalid();
+  const assignedSecret = /(?:api[_-]?key|access[_-]?key|token|secret|pass(?:word|wd)|authorization|cookie)\s*["']?\s*(?::=|=>|=(?!=)|:)\s*(?:[brfu@$]{0,3})?["'\x60]/i;
+  // JSX closing tags are not absolute paths. Restrict the exception to a
+  // single tag name with no additional slash, whitespace or attributes.
+  const pathInput = jsx ? code.replace(/<\/[A-Za-z_$][\w.:$-]*>/g, "<tag>") : code;
+  if (!code || path.test(pathInput) || credential.test(code) || assignedSecret.test(code) || address.test(code) || code.includes("\0")) invalid();
   return code;
 }
 
@@ -49,7 +55,38 @@ function indexRanges(fn: Node) {
   return { omitted, loops };
 }
 
-function fragment(text: string, start: number, end: number, omitted: Exclusion[]): string | undefined {
+function portableRanges(fn: Node, body: Node, spec: LanguageSpec) {
+  const omitted: Exclusion[] = [];
+  const loops = new Map<number, Node>();
+  const nested = new Set([...spec.functions, ...Object.keys(spec.types)]);
+  // The pinned grammars use different names for comments. Inspect named
+  // nodes rather than stripping raw text that could be part of a literal.
+  const stack = [fn];
+  if (body.endIndex > fn.endIndex) stack.unshift(body); // Dart's sibling body
+  const doc = spec.id === "python" ? body.namedChildren.find(n => n && !n.type.includes("comment")) : null;
+  let visited = 0;
+  while (stack.length) {
+    const n = stack.pop();
+    if (!n) break;
+    if (++visited > 150_000) invalid();
+    const comment = n.type.includes("comment");
+    const opaque = n.id !== fn.id && (nested.has(n.type) ||
+      (doc?.id === n.id && n.type === "expression_statement" && n.firstNamedChild?.type === "string"));
+    if (comment || opaque) {
+      omitted.push({ start: n.startIndex, end: n.endIndex, opaque });
+      continue;
+    }
+    if (spec.control.loop.includes(n.type)) loops.set(n.startIndex, n);
+    const kids = n.namedChildren;
+    for (let i = kids.length - 1; i >= 0; i--) {
+      const child = kids[i];
+      if (child) stack.push(child);
+    }
+  }
+  return { omitted, loops };
+}
+
+function fragment(text: string, start: number, end: number, omitted: Exclusion[], jsx = false): string | undefined {
   let lo = 0;
   let hi = omitted.length;
   while (lo < hi) {
@@ -67,10 +104,17 @@ function fragment(text: string, start: number, end: number, omitted: Exclusion[]
   }
   // Whitespace prevents a stripped comment from fusing two distinct tokens.
   pieces.push(text.slice(start, end));
-  return check(pieces.join(" ").trim());
+  return check(pieces.join(" ").trim(), jsx);
 }
 
-function ownedRange(span: Span, loop: Node | undefined, kind: string) {
+function ownedRange(span: Span, loop: Node | undefined, kind: string, portable?: LanguageSpec) {
+  if (portable) {
+    if (!loop || (kind !== "range-for" && kind !== "for")) return span;
+    const { range, cond, binding } = portableLoop(portable, loop);
+    const n = (range ? binding : cond) ?? loop.firstChild;
+    if (!n) invalid();
+    return { start: n.startIndex, end: n.endIndex, line: n.startPosition.row + 1 };
+  }
   if (!loop) {
     if (kind === "for" || kind === "range-for") invalid();
     return span;
@@ -124,17 +168,20 @@ function compileStructure(fn: Node, owned: Set<number>) {
 
 /** Only the graph's real source spans can produce targets; never serialize cards, hover data or an enclosing line range. */
 export function buildSummaryPlan(
-  flow: SemanticFlow, fn: Node, text: string, pageIds: ReadonlySet<string>, singlePage: boolean,
+  flow: SemanticFlow, fn: Node, text: string, pageIds: ReadonlySet<string>, singlePage: boolean, portable?: LanguageSpec,
 ): SummaryPlan {
-  const end = signatureEnd(fn);
-  if (end === undefined || fn.hasError || fn.endIndex > text.length) invalid();
+  const body = portable && portableBody(portable, fn);
+  const end = portable ? body?.startIndex : signatureEnd(fn);
+  const limit = Math.max(fn.endIndex, body?.endIndex ?? 0);
+  if (end === undefined || fn.hasError || body?.hasError || limit > text.length) invalid();
   const entry = flow.sources.find(s => flow.steps[s.nodeId]?.kind === "entry");
   const header = entry?.spans[0];
   if (!entry || !header || header.start !== fn.startIndex || header.end > end || header.end <= header.start
     || text.slice(header.start, header.end) !== header.text || flow.steps[entry.nodeId]?.message) invalid();
 
-  const { omitted, loops } = indexRanges(fn);
-  const signature = fragment(text, header.start, header.end, omitted);
+  const { omitted, loops } = portable && body ? portableRanges(fn, body, portable) : indexRanges(fn);
+  const jsx = portable?.id === "tsx" || portable?.id === "javascript";
+  const signature = fragment(text, header.start, header.end, omitted, jsx);
   if (!signature) invalid();
   const targets: SummaryTarget[] = [];
   let complete = singlePage && !flow.truncated && !flow.warning && pageIds.has(entry.nodeId);
@@ -150,17 +197,17 @@ export function buildSummaryPlan(
     }
     const source = sources.get(node.id);
     if (!source && (step.kind === "end" || step.kind === "range-update")) continue;
-    if (!source || source.functionSpan?.start !== fn.startIndex || source.functionSpan.end !== fn.endIndex
+    if (!source || source.functionSpan?.start !== fn.startIndex || source.functionSpan.end !== limit
       || !source.spans.length) invalid();
     if (step.stopReason === "unknown" || step.stopReason === "syntax") complete = false;
     const rows: SummaryTarget[] = [];
     for (const [index, span] of source.spans.entries()) {
       if (span.spanIndex !== index || !Number.isInteger(span.start) || !Number.isInteger(span.end)
-        || span.start < end || span.end > fn.endIndex || span.start >= span.end
+        || span.start < end || span.end > limit || span.start >= span.end
         || span.text !== text.slice(span.start, span.end)) invalid();
-      const own = ownedRange(span, loops.get(span.start), step.kind);
+      const own = ownedRange(span, loops.get(span.start), step.kind, portable);
       if (own.start < span.start || own.end > span.end || own.end <= own.start) invalid();
-      const code = fragment(text, own.start, own.end, omitted);
+      const code = fragment(text, own.start, own.end, omitted, jsx);
       if (!code) {
         complete = false;
         continue;
@@ -172,7 +219,7 @@ export function buildSummaryPlan(
     }
     const first = rows[0];
     if (first && rows.length === source.spans.length && rows.length > 1) {
-      targets.push({ nodeId: node.id, kind: step.kind, line: first.line, code: check(rows.map(r => r.code).join("\n")) });
+      targets.push({ nodeId: node.id, kind: step.kind, line: first.line, code: check(rows.map(r => r.code).join("\n"), jsx) });
     }
     targets.push(...rows);
   }
@@ -183,7 +230,7 @@ export function buildSummaryPlan(
     let cursor = header.end;
     const plumbing = /^[\s{};,:]*$/;
     const owned = new Set(covered.map(r => r.start));
-    const structure = compileStructure(fn, owned);
+    const structure = portable ? { boundaries: [], structural: [], inactive: [] } : compileStructure(fn, owned);
     boundaries = structure.boundaries;
     const ranges = [...covered, ...structure.structural, ...structure.inactive, ...omitted.filter(o => !o.opaque)]
       .sort((a, b) => a.start - b.start);
@@ -191,9 +238,14 @@ export function buildSummaryPlan(
       if (range.start > cursor && !plumbing.test(text.slice(cursor, range.start).replace(/\b(?:else|do)\b/g, ""))) complete = false;
       cursor = Math.max(cursor, range.end);
     }
-    if (!plumbing.test(text.slice(cursor, fn.endIndex))) complete = false;
+    if (!plumbing.test(text.slice(cursor, limit))) complete = false;
     for (const loop of loops.values()) {
       if (structure.inactive.some(r => loop.startIndex >= r.start && loop.endIndex <= r.end)) continue;
+      if (portable) {
+        const { init, update, collection } = portableLoop(portable, loop);
+        for (const part of [init, update, collection]) if (part && !owned.has(part.startIndex)) complete = false;
+        continue;
+      }
       for (const field of ["initializer", "update", "right"]) {
         const child = loop.childForFieldName(field);
         if (child && !owned.has(child.startIndex)) complete = false;

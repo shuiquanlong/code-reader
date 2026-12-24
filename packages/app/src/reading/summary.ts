@@ -5,7 +5,7 @@ export const SUMMARY_HEIGHT = 24;
 export const NO_ITEMS: readonly AiItem[] = [];
 
 export function visibleItems(ai?: ReadingAi): readonly AiItem[] {
-  return ai && (ai.mode === "manual" || ai.transfer) && ai.visible && ai.phase !== "unavailable" && ai.items.length ? ai.items : NO_ITEMS;
+  return ai && (ai.mode !== "off" || ai.transfer) && ai.visible && ai.phase !== "unavailable" && ai.items.length ? ai.items : NO_ITEMS;
 }
 
 /** Progress events are independent of the diagram, including during retries. */

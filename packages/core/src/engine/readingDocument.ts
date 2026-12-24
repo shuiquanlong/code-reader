@@ -4,14 +4,14 @@ import type { Diagram } from "../schema/diagram";
 import type { Engine } from "./engine";
 import { dartBody, functionLabel, nameOf } from "./facts";
 import { type SemanticFlow } from "./control";
-import { buildCFlow } from "./cFlow";
+import { buildReadingFlow } from "./cFlow";
 import { flowPages } from "./flowPages";
 import { fileSummaries, cName, type ReadingSymbol } from "./symbolSummary";
 import { buildSummaryPlan, type SummaryPlan } from "./summaryPlan";
 import { entryUsage } from "./entryUsage";
-import { functionFlow } from "./flow";
 import { languageById, languageForPath, type LanguageSpec } from "./languages";
-import { intervalLookup, SourceMapBuilder } from "./sourceMap";
+import { intervalLookup } from "./sourceMap";
+import { assignmentName } from "./portableSyntax";
 
 export type ReadingFunction = { key: string; name: string; start: number; end: number; line: number };
 export type ReadingFlow = {
@@ -54,23 +54,29 @@ function scopedName(spec: LanguageSpec, node: Node, name: string): string {
 export async function createReadingDocument(engine: Engine, path: string, text: string, languageId: string, english = false): Promise<ReadingDocument> {
   // Respect the active language mode, especially C++ headers named *.h and uppercase *.C.
   const spec = languageById(languageId) ?? languageForPath(path);
+  if (spec?.id === "elixir") {
+    const notice = english ? "This language has no function flow adapter." : "该语言暂不支持函数内控制流图。";
+    return { functions: [], symbols: [], layoutCount: 0, functionAt: () => undefined,
+      build: () => { throw new Error(notice); }, dispose: () => undefined };
+  }
   if (!spec?.functions.length) throw new Error("当前语言暂不支持函数流程图。");
   const tree = await engine.parse(spec, text);
   if (!tree) throw new Error(`无法加载 ${spec.name} 语法。`);
   try {
     const cFamily = spec.id === "c" || spec.id === "cpp";
-    const cards = cFamily ? fileSummaries(tree.rootNode, text, english) : undefined;
+    const portable = cFamily ? undefined : spec;
+    const cards = fileSummaries(tree.rootNode, text, english, portable);
     const functions: ReadingFunction[] = [];
     const nodes = new Map<string, { node: Node; name: string }>();
     const occurrences = new Map<string, number>();
     for (const node of tree.rootNode.descendantsOfType(spec.functions)) {
       if (!node?.isNamed || node.isMissing) continue;
-      const start = node.startIndex;
+      const name = cFamily ? (node.type !== "lambda_expression" && cName(node)) || readingName(node) : functionLabel(node);
+      const start = (portable && assignmentName(node, name)?.startIndex) ?? node.startIndex;
       const end = (spec.id === "dart" ? dartBody(node) ?? node : node).endIndex;
       if (end <= start) continue;
       // Edits change offsets. Keep the viewport key stable and let the host
       // check the document version and revision separately before accepting navigation.
-      const name = (cFamily && node.type !== "lambda_expression" && cName(node)) || readingName(node);
       const scope = scopedName(spec, node, name);
       const ordinal = occurrences.get(scope) ?? 0;
       occurrences.set(scope, ordinal + 1);
@@ -83,8 +89,8 @@ export async function createReadingDocument(engine: Engine, path: string, text: 
     let disposed = false;
     let layouts = 0;
     return {
-      functions, symbols: cards?.symbols,
-      hover: offset => disposed ? undefined : cards?.hover(offset),
+      functions, symbols: cards.symbols,
+      hover: offset => disposed ? undefined : cards.hover(offset),
       get layoutCount() { return layouts; },
       functionAt(offset) {
         return disposed ? undefined : lookup(offset);
@@ -99,42 +105,33 @@ export async function createReadingDocument(engine: Engine, path: string, text: 
           cache.set(key, previous);
           return previous;
         }
-        let flow: ReadingFlow;
-        if (cards) {
-          const semantic = buildCFlow(spec, item.node, path, text, item.name, selection, english);
-          const pages = flowPages(semantic, () => { layouts++; }, english);
-          if (pages.count === 1) pages.get(0);
-          for (const source of semantic.sources) {
-            cards.annotateCalls(source);
-            if (!selection && semantic.steps[source.nodeId]?.kind === "entry") {
-              source.summary = cards.entryDefinition(item.node);
-              source.usage = entryUsage(item.node, item.name, text, semantic, english);
+        const semantic = buildReadingFlow(spec, item.node, path, text, item.name, selection, english);
+        const pages = flowPages(semantic, () => { layouts++; }, english);
+        if (pages.count === 1) pages.get(0);
+        for (const source of semantic.sources) {
+          cards.annotateCalls(source);
+          if (!selection && semantic.steps[source.nodeId]?.kind === "entry") {
+            source.summary = cards.entryDefinition(item.node);
+            source.usage = entryUsage(item.node, item.name, text, semantic, english, portable);
+          }
+        }
+        const flow: ReadingFlow = { get diagram() { return pages.get(0).diagram; }, sources: semantic.sources,
+          truncated: semantic.truncated, warning: semantic.warning, semantic, pages };
+        // A path-based fallback is for local navigation only. Accept an explicit editor
+        // language or a registered alias before exposing any exportable source.
+        if (!selection && languageById(languageId) === spec) {
+          flow.functionPlan = () => {
+            if (disposed) throw new RangeError("Invalid summary scope");
+            const ids = new Set(semantic.diagram.nodes.map(n => n.id));
+            return buildSummaryPlan(semantic, item.node, text, ids, true, portable);
+          };
+          flow.summaryPlan = pageIndex => {
+            if (disposed || !Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pages.count) {
+              throw new RangeError("Invalid summary page");
             }
-          }
-          flow = { get diagram() { return pages.get(0).diagram; }, sources: semantic.sources,
-            truncated: semantic.truncated, warning: semantic.warning, semantic, pages };
-          // A file-extension fallback is useful for local browsing. Require an
-          // explicit C/C++ editor language before exposing any exportable code.
-          if (!selection && spec.id === languageId) {
-            flow.functionPlan = () => {
-              if (disposed) throw new RangeError("Invalid summary scope");
-              const ids = new Set(semantic.diagram.nodes.map(n => n.id));
-              return buildSummaryPlan(semantic, item.node, text, ids, true);
-            };
-            flow.summaryPlan = pageIndex => {
-              if (disposed || !Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pages.count) {
-                throw new RangeError("Invalid summary page");
-              }
-              const ids = new Set(semantic.diagram.nodes.filter(n => pages.pageFor(n.id) === pageIndex).map(n => n.id));
-              return buildSummaryPlan(semantic, item.node, text, ids, pages.count === 1);
-            };
-          }
-        } else {
-          const sources = new SourceMapBuilder(spec, text, item.node, item.name);
-          const result = functionFlow(spec, item.node, path, () => undefined, sources);
-          if (!result.ok) throw new Error(result.reason);
-          layouts++;
-          flow = { diagram: result.diagram, sources: sources.sources, truncated: result.truncated, warning: result.warning };
+            const ids = new Set(semantic.diagram.nodes.filter(n => pages.pageFor(n.id) === pageIndex).map(n => n.id));
+            return buildSummaryPlan(semantic, item.node, text, ids, pages.count === 1, portable);
+          };
         }
         cache.set(key, flow);
         if (cache.size > CACHE_LIMIT) {

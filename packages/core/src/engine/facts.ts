@@ -1,5 +1,5 @@
 import type { Node } from "web-tree-sitter";
-import { cleanCallee } from "./callee";
+import { cleanCallee, isCppNamedCast } from "./callee";
 import type { LangId, LanguageSpec, TypeKind } from "./languages";
 
 /** What one source file declares and uses: everything the workspace graph needs, nothing more. */
@@ -214,7 +214,7 @@ export function extractFacts(spec: LanguageSpec, root: Node, text: string): File
         }
       }
       // Not `else`: in Python, Ruby and Elixir a call node is also where imports live (`require`, `import`).
-      if (calls.has(type) && fnStack.length) {
+      if (calls.has(type) && fnStack.length && !(spec.id === "cpp" && isCppNamedCast(cursor.currentNode))) {
         const fn = facts.functions[fnStack.at(-1)?.index ?? -1];
         // `call` is also where Ruby/Python imports live and where calls have no parentheses: read the callee from its fields.
         const name = type === "call" ? calleeOf(cursor.currentNode) : cleanCallee(cursor.nodeText);

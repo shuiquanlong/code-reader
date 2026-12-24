@@ -45,7 +45,7 @@ const Graph = memo(function Graph({ diagram, sources, page, language, viewport, 
   }, [diagram, sources, page]);
   const edges = useMemo(() => toFlowEdges({
     ...diagram,
-    edges: diagram.edges.map(edge => edge.label ? { ...edge, label: edgeLabel(edge.label, language) } : edge),
+    edges: diagram.meta?.aiOutline ? diagram.edges : diagram.edges.map(edge => edge.label ? { ...edge, label: edgeLabel(edge.label, language) } : edge),
   }, null), [diagram, language]);
   return (
     <ReactFlow<ReaderNode, FlowEdge>
@@ -203,7 +203,7 @@ export function ReadingCanvas({ host, snapshot, diagram: base, items, cursor, re
         <IconButton icon="screen-full" label={t.fit} disabled={!flow} onClick={() => {
           if (!flow) return;
           history.recordFit();
-          void flow.fitView({ padding: 0.12, maxZoom: 1.3 });
+          void flow.fitView({ padding: { x: 0.12, top: 0.12, bottom: "56px" }, maxZoom: 1.3 });
         }} />
       </div>
     </div>

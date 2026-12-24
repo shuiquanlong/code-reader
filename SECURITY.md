@@ -1,6 +1,6 @@
 # Code Reader security
 
-This repository hosts a development version of Code Reader. The M2 reader analyzes the open editor buffer locally. Workspace scanning, cross-file commands and AI integrations are disabled in this extension build. See [Privacy](PRIVACY.md) for details on the separate development tools.
+Code Reader reads the open editor buffer locally. Project views can index a trusted local workspace. Model requests and automatic analysis are off by default. Approved requests can send code or project structure to the selected provider. Saved AI results and architecture reports are stored in plain text on disk. See [Privacy](PRIVACY.md) for data handling, exclusions and controls.
 
 ## Reporting a security issue
 

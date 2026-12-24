@@ -122,10 +122,12 @@ describe("A05 / B01 · allowlisted local C/C++ summary inputs", () => {
     expect(plan().targets.map(t => t.code)).toContain("work();");
   });
 
-  it("only offers plans for live complete-function views in C and C++", async () => {
+  it("only offers plans for a live whole-function view with an explicit supported editor language", async () => {
     const { doc, fn, plan } = await open("void f(){ a(); b(); }", "c");
     expect(doc.build(fn.key, { start: fn.start, end: fn.end }).summaryPlan).toBeUndefined();
-    expect((await open("function f(){ return 1; }", "javascript")).flow.summaryPlan).toBeUndefined();
+    const script = await open("function f(){ return 1; }", "javascript");
+    expect(script.plan().targets.map(t => t.code)).toEqual(["return 1;"]);
+    expect(script.doc.build(script.fn.key, { start: 0, end: script.fn.end }).summaryPlan).toBeUndefined();
     expect((await open("void f(){ a(); }", "plaintext")).flow.summaryPlan).toBeUndefined();
     for (const index of [-1, 0.1, 1, NaN]) expect(() => plan(index)).toThrow();
     doc.dispose();

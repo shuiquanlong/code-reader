@@ -1,11 +1,11 @@
-Code Reader 0.5.4 | Third-party notices
+Code Reader 0.10.1 | Third-party notices
 
 Based on Tracer 0.0.8 by Prasanna Murugan (MIT).
 https://github.com/prasanna-cw/Tracer/tree/f1da9dd6d9597a49db739b6ec5e9f0230cdea11e
 The original license accompanies this extension in LICENSE.txt.
 Code Reader changes the extension identity, adds cursor following, C/C++
-control-flow diagrams, paging and local walkthroughs, and limits analysis
-to the active document.
+control-flow diagrams, paging, local walkthroughs, project views and optional
+AI analysis.
 
 VS Code Codicons by Microsoft and contributors.
 https://github.com/microsoft/vscode-codicons
