@@ -8,6 +8,7 @@ const links = z.array(link).max(100).optional();
 const flag = z.boolean().optional();
 const node = z.object({
   id, kind: z.enum(["function", "type", "file", "folder", "root", "unresolved", "module", "step"]),
+  stage: z.enum(["entry", "branch", "step", "outcome"]).optional(),
   label: text, detail: text.optional(), hint: text.optional(), expandable: flag, expanded: flag,
   openable: flag, definition: flag, links, badge: text.optional(),
   classKind: z.enum(["class", "struct", "interface"]).optional(),

@@ -4,27 +4,33 @@
 
 Follow a function in a diagram beside the editor. Select a statement to jump back to its source. The local walkthrough highlights each step and pauses at decisions. It does not run your code or evaluate runtime values.
 
-## Install or upgrade to v0.10.1
+## Install or upgrade to v0.10.8
 
-**[Download the v0.10.1 VSIX](https://github.com/shuiquanlong/code-reader/releases/download/v0.10.1/code-reader-local-0.10.1.vsix)** · [GitHub release](https://github.com/shuiquanlong/code-reader/releases/tag/v0.10.1) · [SHA-256](https://github.com/shuiquanlong/code-reader/releases/download/v0.10.1/SHA256SUMS.txt)
+**[Download the v0.10.8 VSIX](https://github.com/shuiquanlong/code-reader/releases/download/v0.10.8/code-reader-local-0.10.8.vsix)** · [GitHub release](https://github.com/shuiquanlong/code-reader/releases/tag/v0.10.8) · [SHA-256](https://github.com/shuiquanlong/code-reader/releases/download/v0.10.8/SHA256SUMS.txt)
 
 Use desktop VS Code 1.90 or later. No source checkout, Node.js installation or AI key is required. **Reading runs locally and model requests are off by default.**
 
-1. Download `code-reader-local-0.10.1.vsix` from the link above.
+1. Download `code-reader-local-0.10.8.vsix` from the link above.
 2. In VS Code, open **Extensions** → **…** → **Install from VSIX...** and select the file. Reload if prompted.
 3. Open a C or C++ function, press `F1` and run **Code Reader: Start Following Cursor**. The diagram opens on the right. Set `codeReader.language` to `en` for English panel text.
 
 If the `code` CLI is on your path, you can also install from your download directory.
 
 ```sh
-code --install-extension ./code-reader-local-0.10.1.vsix
+code --install-extension ./code-reader-local-0.10.8.vsix
 ```
 
 Updates are manual. Download a newer VSIX from [GitHub Releases](https://github.com/shuiquanlong/code-reader/releases/latest) and repeat the installation. This build is distributed through GitHub only.
 
-## What’s new in v0.10.1
+## What’s new in v0.10.8
 
-Use **AI analysis** in the header for the current view. Function flow generates summaries and an overview together and fills missing results. Use **Regenerate all** to replace existing results for this view. Call relationships and project structure have collapsible explanations above their graphs.
+**Code guide** follows your cursor from a file overview to class or struct members and individual functions. Expand a declaration to read its role. In a function, summaries wrap below their statements and the overview is available separately.
+
+**Architecture** now separates the architecture diagram, main flow directory and business flows. Select an entry to generate a sequence diagram, flowchart and detailed steps. Fill missing flows in batches or drill into an individual step. Valid steps are saved before automatic link repair. Completed flows are skipped. Each failed stage gets up to two retries by default.
+
+## Using AI analysis
+
+Use **AI analysis** in the header for the current view. In a function, it generates summaries and an overview together and fills missing results. Use **Regenerate all** to replace existing results for this view. Call relationships and project structure have collapsible explanations above their graphs.
 
 **AI analysis ▾ → Analyze views automatically** is off by default. Select a model and confirm once for all five views in this project. After navigation, existing results load first. Automatic requests use saved sources and can consume quota. The switch persists for the approved project and model. Use the same menu to turn it off.
 
@@ -32,7 +38,9 @@ In a trusted local workspace, open **Architecture → AI analysis**. If model re
 
 Manual summaries, function guides, AI flows, class overviews and member explanations keep running when you switch files or close the reader. Return to the same function or class diagram to see progress or load saved results. Different functions can run concurrently. Cancel in the panel or the VS Code notification. Each request waits indefinitely by default. Set `codeReader.ai.readingTimeoutMinutes` to 1–1440 minutes for a limit. Provider deadlines still apply. Reloading or closing the VS Code window stops unfinished work. Manual class analysis still requires separate approval and checks for changes in the original declarations. Hover and prewarm remain tied to the panel.
 
-Architecture generation runs in the background for the original project. You can edit, switch files or close the panel. Cancel in the panel or the VS Code progress notification. VS Code notifies you when the report is saved. The user setting `codeReader.ai.architectureTimeoutMinutes` defaults to 0 for no extension deadline. Set 1–1440 minutes to limit future requests. The provider may still time out. Closing or reloading the VS Code window stops the task. A cancelled or failed request keeps the previous report and does not retry automatically.
+Architecture generation runs in the background for the original project. You can edit, switch files or close the panel. Cancel in the panel or the VS Code progress notification. VS Code notifies you when the report is saved. The user setting `codeReader.ai.architectureTimeoutMinutes` defaults to 0 for no extension deadline. Set 1–1440 minutes to limit future requests. The provider may still time out. Closing or reloading the VS Code window stops the task. The extension retries only failed stages after a network or provider timeout, incomplete reply or diagram validation error. Completed flows are skipped when filling gaps. If only links fail validation, the extension saves the verified steps of a new flow first. Link repair sends only step numbers, titles and conditions. Project automation can resume pending main flow links when you return.
+
+The user setting `codeReader.ai.architectureRetries` defaults to two additional attempts per stage. Set it to 0 to disable automatic retries and link repair, or choose 1–5. Extra requests may use quota. Cancellation, a configured extension deadline, rate limits and authorization failures stop retries. Refreshing a saved flow keeps the previous version until the new diagram is complete.
 
 Summaries, function flows, hover notes and class explanations are saved locally. Matching results can be restored without sending a new request. Set **AI summary → Set cache folder** or change the user setting `codeReader.ai.cacheDirectory` to an absolute local path. The default is extension storage. Plain-text results live in per-project folders under `code-reader-v1`. Changing the folder leaves previous files in place. Clearing the project cache also deletes the report in the current folder.
 

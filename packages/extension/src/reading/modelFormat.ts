@@ -64,7 +64,9 @@ export function correctionPrompt(fix: Correction, indices: number[]) {
   const scope = !indices.length && !fix.fields ? "Return the function guide only" : fix.fields ? "Return only these function fields: " + fix.fields.join(", ")
     : "Return the following target IDs exactly once each: " + indices.map(i => "t" + i).join(", ");
   const compress = fix.issue === "length" ? " Condense to one short sentence per field. Avoid enumerating calls, examples and repeated identifiers." : "";
-  return "Correction request. " + reasons[fix.issue] + "." + compress + " " + scope +
+  const plain = fix.issue === "restricted" ?
+    " Describe the operation in plain language without angle brackets, code snippets, URLs, paths or commands." : "";
+  return "Correction request. " + reasons[fix.issue] + "." + compress + plain + " " + scope +
     ". Use plain single-line strings, no arrays as field values or extra text.";
 }
 

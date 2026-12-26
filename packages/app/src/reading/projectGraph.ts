@@ -5,9 +5,10 @@ export type GraphNode = Node<{ item: ProjectNode; current: boolean }>;
 export type GraphEdge = Edge<{ item: ProjectEdge }>;
 
 /** Keep project IDs opaque. Use only the graph sent for this root, never infer new relationships by name. */
-export function projectLayout(graph: ProjectGraph, vertical = false, annotated = false) {
+export function projectLayout(graph: ProjectGraph, vertical = false, annotated = false, compact = false) {
   const boxes = graph.nodes.map<DiagramNode & { item: ProjectNode }>(item => ({
-    id: item.id, type: "text", x: 0, y: 0, width: vertical ? 184 : 212, height: annotated ? 116 : 76, item,
+    id: item.id, type: "text", x: 0, y: 0, width: item.stage ? compact ? 188 : 224 : vertical ? 184 : 212,
+    height: item.stage && Array.from(item.label).length > (compact ? 11 : 13) ? 98 : annotated ? 116 : 76, item,
   }));
   const byId = new Map(boxes.map(box => [box.id, box]));
   const connected = graph.edges.flatMap(item => {
@@ -18,7 +19,7 @@ export function projectLayout(graph: ProjectGraph, vertical = false, annotated =
   const ranks = connected.filter(e => !e.item.recursive)
     .map(({ item }) => ({ id: item.id, fromNode: item.from, toNode: item.to }));
   layoutFlow(boxes, ranks, { direction: vertical ? "TB" : "LR", nodeGap: vertical ? 16 : 46,
-    rankGap: annotated ? vertical ? 106 : 160 : vertical ? 86 : 124 });
+    rankGap: compact ? 68 : annotated ? vertical ? 106 : 160 : vertical ? 86 : 124 });
   const nodes = boxes.map<GraphNode>(({ x, y, width, height, item }) => ({
     id: item.id, position: { x, y }, width, height, type: "project",
     data: { item, current: graph.current === item.id },

@@ -19,11 +19,12 @@ export function ProjectCanvas({ graph, cacheKey, history, view, command }: Props
   const t = useContext(Labels);
   const area = useRef<HTMLDivElement>(null);
   // Keep the orientation for the lifetime of a remembered viewport, including across split resizes.
-  const [vertical] = useState(() => !!history.get(cacheKey + "/TB", 0) ||
+  const [vertical] = useState(() => !!graph.nodes[0]?.stage || !!history.get(cacheKey + "/TB", 0) ||
     (!history.get(cacheKey + "/LR", 0) && typeof window !== "undefined" && window.innerWidth < 540));
+  const [compact] = useState(() => !!graph.nodes[0]?.stage && typeof window !== "undefined" && window.innerWidth < 430);
   const { rows } = useContext(ClassGuide);
   const annotated = view === "classes" && graph.nodes.some(n => rows.has(n.id));
-  const layout = useMemo(() => projectLayout(graph, vertical, annotated), [graph, vertical, annotated]);
+  const layout = useMemo(() => projectLayout(graph, vertical, annotated, compact), [graph, vertical, annotated, compact]);
   const previous = useRef(layout);
   // Unlike statement IDs, project IDs are stable across index generations. Restore only visible IDs.
   const key = cacheKey + (vertical ? "/TB" : "/LR");
@@ -35,7 +36,7 @@ export function ProjectCanvas({ graph, cacheKey, history, view, command }: Props
   const { node, edge } = projectSelection(graph, picked);
   const focused = useRef<(typeof layout.boxes)[number]>();
   const selected = node || edge ? picked : null;
-  const current = graph.current;
+  const current = graph.current ?? (graph.nodes[0]?.stage === "entry" ? graph.nodes[0].id : undefined);
 
   useLayoutEffect(() => {
     const element = area.current;

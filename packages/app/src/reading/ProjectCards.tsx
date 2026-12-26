@@ -20,6 +20,7 @@ export const ProjectActions = createContext<Actions>({
   view: "calls", selected: null, select: () => {}, locate: () => {},
 });
 
+const stageIcons = { entry: "play", step: "symbol-method", branch: "git-branch", outcome: "check" };
 const icons = {
   function: "symbol-method", type: "symbol-class", file: "file-code", folder: "folder",
   root: "root-folder", unresolved: "question", module: "package", step: "arrow-right",
@@ -48,13 +49,14 @@ function ProjectCard({ data: { item, current } }: NodeProps<GraphNode>) {
   const { selected, select } = useContext(ProjectActions);
   const id = "node/" + item.id;
   const hint = [ai?.brief, ai?.detail, item.hint ?? [item.label, item.detail, item.badge].filter(Boolean).join("\n")].filter(Boolean).join("\n");
-  return <div className="reader-project-node" data-id={item.id} data-kind={item.kind}
+  return <div className="reader-project-node" data-id={item.id} data-kind={item.kind} data-stage={item.stage}
     data-current={current} data-selected={selected === id}>
     <Handles />
     <button type="button" className="reader-project-item nodrag nopan" data-summary={hint}
       aria-description={hint} aria-expanded={selected === id} onClick={() => select(selected === id ? null : id)}>
       <span className="reader-project-kind">
-        <Icon name={icons[item.kind]} />{item.classKind ? t.classKind[item.classKind] : t.kind[item.kind]}
+        <Icon name={item.stage ? stageIcons[item.stage] : icons[item.kind]} />
+        {item.stage ? t.stage[item.stage] : item.classKind ? t.classKind[item.classKind] : t.kind[item.kind]}
         {current && <b>{t.current}</b>}
       </span>
       <code>{item.label}</code>

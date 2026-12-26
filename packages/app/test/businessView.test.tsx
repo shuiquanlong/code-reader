@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { AiOutline, ReadingAi, ReadingSnapshot } from "@tracer/core";
 import type { VSCodeHost } from "../src/host/VSCodeHost";
-import { BusinessCanvas, outlineDiagram, visibleOutline } from "../src/reading/BusinessView";
+import { BusinessCanvas, FunctionModes, outlineDiagram, visibleOutline } from "../src/reading/BusinessView";
 import { ReadingCanvas } from "../src/reading/ReadingCanvas";
 import { ViewHistory } from "../src/reading/state";
 
@@ -34,6 +34,20 @@ describe("AI-owned overview", () => {
     expect(visibleOutline({ ...ai, outline: graph, visible: false })).toBeUndefined();
     expect(visibleOutline({ ...ai, outline: graph, mode: "off" })).toBeUndefined();
     expect(visibleOutline({ ...ai, outline: graph })).toBe(graph);
+  });
+
+  it("keeps the overview action available after a partial summary and prevents duplicate requests", () => {
+    const ai: ReadingAi = { mode: "manual", phase: "error", message: "L57 · 跳过受限内容", items: [],
+      total: 9, pending: 0, failed: 1, batch: 1, batches: 1, visible: true, authorized: true };
+    const render = (state: ReadingAi) => renderToStaticMarkup(<FunctionModes ai={state} enabled en={false}
+      paged={false} overview={!!state.outline} request={vi.fn()} setDetailKey={vi.fn()} />);
+    const html = render(ai);
+    expect(html).toMatch(/详细.*点击「概要」单独生成.*概要/);
+    expect(html).toContain("重试 1 项");
+    expect(html).toContain("L57");
+    expect(html).not.toMatch(/<button[^>]+disabled[^>]*>概要/);
+    expect(render({ ...ai, phase: "running" })).toMatch(/<button[^>]+disabled[^>]*>概要/);
+    expect(render({ ...ai, outline: graph })).toContain("点击步骤查看源码");
   });
 
   it("preserves the AI branches and text with no local start, end, page link or fallback edge", () => {

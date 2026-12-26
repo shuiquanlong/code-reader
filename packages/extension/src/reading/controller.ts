@@ -252,6 +252,7 @@ export class ReadingController implements vscode.Disposable, ReadingTestApi {
       },
       walk: async request => session.walk(request),
       walkSpeed: async request => session.speed(request),
+      readingGuide: async request => session.guide(request),
       readingPage: async request => session.page(request),
       readingAi: async request => summaries.action(request),
       readingMacros: request => chooseReadingMacros(vscode, session, request),

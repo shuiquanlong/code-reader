@@ -3,7 +3,7 @@ import type { DiagramNode } from "@tracer/core";
 
 const zh = {
   project: {
-    views: "阅读视图", flow: "函数流程", calls: "调用关系", map: "项目结构", architecture: "全局架构",
+    views: "阅读视图", flow: "代码导读", calls: "调用关系", map: "项目结构", architecture: "全局架构",
     classes: "类关系", findClass: "查找类型", locateClass: "定位当前类型", noClasses: "未找到类、结构体或接口定义。可在 C/C++、Python、JS/TS 或 Java 工程中查看。",
     classKind: { class: "类", struct: "结构体", interface: "接口" },
     collaboration: "AI · 协作概览", regenerate: "重新归纳", field: "成员变量", method: "成员函数",
@@ -16,6 +16,7 @@ const zh = {
     open: "打开源码", definition: "转到定义", pick: "选择要查看定义的调用", locate: "定位当前文件",
     focus: "定位当前函数", expand: "展开一层", collapse: "收起", current: "当前", recursive: "递归",
     openLinks: "可跳转位置", zoom: "工程图缩放", close: "关闭详情", more: "查看关系",
+    stage: { entry: "入口", step: "处理", branch: "分支", outcome: "结果" },
     kind: { function: "函数", type: "类型", file: "文件", folder: "目录", root: "工作区", unresolved: "未解析", module: "模块", step: "业务步骤" },
     edge: { call: "调用", include: "包含", contains: "下级", candidate: "候选", service: "语言服务", flow: "下一步",
       inherits: "继承", implements: "实现", composes: "组合", associates: "关联", depends: "依赖" },
@@ -34,7 +35,8 @@ const zh = {
     automation: "悬停与预热设置", context: "跨函数与类型讲解", outline: "仅生成概要",
     classes: "AI 归纳", clearClasses: "清除讲解",
     hover: "悬停摘要", leave: "取消悬停", remote: "配置远程模型", forgetRemote: "删除远程模型凭据", cache: "清空项目 AI 缓存和架构报告",
-    architecture: "AI 扫描并生成全局架构", architectureCancel: "取消架构生成", architectureSetup: "选择项目文件夹",
+    architecture: "生成架构图", architectureBusiness: "生成业务流程图", architectureFill: "分步补齐缺少的图表", architectureMain: "识别主流程目录", architectureFlow: "生成此流程", architectureBatch: "连续补齐主流程", architectureRefresh: "重新生成所有主流程",
+    architectureDrill: "深入此步骤", architectureVisit: "查看主流程", architectureCancel: "取消架构生成", architectureSetup: "选择项目文件夹",
     architectureDoc: "打开 Markdown", architectureSource: "打开源码", cacheSettings: "设置缓存目录",
     confirmation: "免确认生成（全局）", on: "已开启", off: "已关闭", direct: "将直接发送代码，不再预览",
     local: "本地模型…", copy: "复制 AI 任务", copyFailed: "仅复制失败项", paste: "粘贴 AI 结果", file: "导入 JSON 文件…", external: "手动任务",
@@ -64,7 +66,7 @@ const zh = {
 
 const en: typeof zh = {
   project: {
-    views: "Reading views", flow: "Flow", calls: "Calls", map: "Project", architecture: "Architecture",
+    views: "Reading views", flow: "Guide", calls: "Calls", map: "Project", architecture: "Architecture",
     classes: "Classes", findClass: "Find type", locateClass: "Locate current type",
     noClasses: "No classes, structs or interfaces found. Supported in C/C++, Python, JS/TS and Java projects.",
     classKind: { class: "Class", struct: "Struct", interface: "Interface" },
@@ -78,6 +80,7 @@ const en: typeof zh = {
     open: "Open source", definition: "Go to definition", pick: "Choose a call to see its definition", locate: "Locate current file",
     focus: "Locate current function", expand: "Expand one level", collapse: "Collapse", current: "Current", recursive: "Recursive",
     openLinks: "Locations", zoom: "Project graph zoom", close: "Close details", more: "Show relationships",
+    stage: { entry: "Entry", step: "Process", branch: "Branch", outcome: "Outcome" },
     kind: { function: "Function", type: "Type", file: "File", folder: "Folder", root: "Workspace", unresolved: "Unresolved", module: "Module", step: "Step" },
     edge: { call: "Call", include: "Include", contains: "Contains", candidate: "Candidate", service: "Language service", flow: "Next",
       inherits: "Inherits", implements: "Implements", composes: "Composition", associates: "Association", depends: "Uses" },
@@ -96,7 +99,8 @@ const en: typeof zh = {
     automation: "Automatic summaries", context: "Explain calls and types", outline: "Overview only",
     classes: "AI overview", clearClasses: "Clear notes",
     hover: "Hover summary", leave: "End hover", remote: "Configure remote model", forgetRemote: "Forget remote credentials", cache: "Clear project AI cache and report",
-    architecture: "Scan and generate with AI", architectureCancel: "Cancel generation", architectureSetup: "Choose project folder",
+    architecture: "Generate architecture", architectureBusiness: "Generate business flows", architectureFill: "Fill missing sections", architectureMain: "Identify main flows", architectureFlow: "Generate flow", architectureBatch: "Fill missing flows", architectureRefresh: "Regenerate all main flows",
+    architectureDrill: "Analyze step", architectureVisit: "View flow", architectureCancel: "Cancel generation", architectureSetup: "Choose project folder",
     architectureDoc: "Open Markdown", architectureSource: "Open source", cacheSettings: "Set cache folder",
     confirmation: "Skip confirmation", on: "On", off: "Off", direct: "Sends code without preview",
     local: "Local model…", copy: "Copy AI task", copyFailed: "Copy failed items only", paste: "Paste AI result", file: "Import JSON file…", external: "Manual task",

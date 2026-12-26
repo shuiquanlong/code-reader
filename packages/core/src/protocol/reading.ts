@@ -43,7 +43,7 @@ export type AiModule = z.infer<typeof aiModule>;
 const aiAction = z.enum(["analyze", "refreshAnalysis", "moduleAuto", "visit", "stopAnalysis", "generate", "cancel", "continue", "retry", "regenerate", "hide", "show", "clear", "revoke", "model",
   "local", "copy", "copyFailed", "paste", "file", "confirmation", "whole",
   "outline", "context", "classes", "clearClasses", "automation", "hover", "leave", "remote", "forgetRemote", "cache",
-  "architecture", "architectureCancel", "architectureSetup", "architectureDoc", "architectureSource", "cacheSettings"]);
+  "architecture", "architectureMain", "architectureBusiness", "architectureFill", "architectureFlow", "architectureBatch", "architectureRefresh", "architectureDrill", "architectureVisit", "architectureCancel", "architectureSetup", "architectureDoc", "architectureSource", "cacheSettings"]);
 export const aiItem = z.strictObject({
   nodeId: id, spanIndex: index.optional(), brief: id.max(96), detail: id.max(5400).optional(),
   origin: id.max(200).optional(),
@@ -57,15 +57,42 @@ export const aiOutline = z.strictObject({
   edges: z.array(z.strictObject({ from: id, to: id, label: id.max(32).optional() })).max(12),
 });
 export type AiOutline = z.infer<typeof aiOutline>;
+const scanInfo = {
+  key: id, time: index, model: id.max(200), files: index, sampled: index, skipped: index,
+};
+const participant = z.strictObject({ module: id.max(256), name: id.max(256) });
+const flowScene = z.strictObject({
+  linksPending: z.boolean().optional(),
+  ...scanInfo, title: id.max(128), graph: projectGraph,
+  events: z.array(z.strictObject({
+    node: id, from: participant, to: participant, source: id.optional(),
+    kind: z.enum(["call", "async", "return", "local"]), control: id.max(128).optional(),
+    input: id.max(360).optional(), output: id.max(360).optional(),
+  })).min(1).max(32),
+});
+const flowCatalog = z.strictObject({
+  ...scanInfo, partial: z.boolean(), revision: id,
+  items: z.array(z.strictObject({
+    id, title: id.max(128), summary: id.max(360), entry: id.max(256), detail: flowScene.optional(),
+    drills: z.array(z.strictObject({ node: id, scene: flowScene })).max(32),
+  })).min(1).max(256),
+});
 const architecture = z.strictObject({
+  section: z.enum(["architecture", "mainFlow", "business"]).optional(),
+  retries: z.array(z.strictObject({ id: id.optional(), attempt: index.max(5), limit: index.max(5), links: z.boolean() })).max(4).optional(),
+  activeFlows: z.array(id).max(4).optional(),
+  failedFlows: z.array(id).max(256).optional(), activeFlow: id.optional(), queueDone: index.optional(), queueTotal: index.optional(),
   root: z.string().max(200).optional(),
   blocked: z.enum(["workspace", "choose", "trust", "remote"]).optional(),
   phase: z.enum(["idle", "loading", "selecting", "scanning", "confirming", "generating", "error"]),
   startedAt: index.optional(), timeoutMinutes: index.max(1440).optional(),
   message: z.string().max(1024).optional(), done: index.optional(), total: index.optional(),
   report: z.strictObject({
-    key: id, time: index, model: id.max(200), files: index, sampled: index, skipped: index,
-    diagrams: z.array(z.strictObject({ title: id.max(128), graph: projectGraph })).min(2).max(6),
+    ...scanInfo,
+    catalog: flowCatalog.optional(),
+    mainFlow: z.strictObject({ ...scanInfo, title: id.max(128), graph: projectGraph }).optional(),
+    hasArchitecture: z.boolean().optional(), business: z.strictObject(scanInfo).optional(),
+    diagrams: z.array(z.strictObject({ title: id.max(128), graph: projectGraph })).max(6),
   }).optional(),
 });
 const graphAnalysis = z.strictObject({
@@ -75,7 +102,8 @@ const graphAnalysis = z.strictObject({
 const readingAi = z.strictObject({
   moduleAuto: z.boolean().optional(), autoModel: id.max(200).optional(),
   callsAnalysis: graphAnalysis.optional(), mapAnalysis: graphAnalysis.optional(),
-  functionJob: z.strictObject({ kind: z.enum(["summary", "outline", "combined"]), startedAt: index, timeoutMinutes: index.max(1440) }).optional(),
+  fileNotes: z.array(aiItem).optional(),
+  functionJob: z.strictObject({ kind: z.enum(["summary", "outline", "combined", "guide"]), startedAt: index, timeoutMinutes: index.max(1440) }).optional(),
   architecture: architecture.optional(),
   localResult: z.boolean().optional(),
   mode: z.enum(["off", "manual", "hover", "auto"]), phase: z.enum(["idle", "running", "done", "error", "unavailable"]),
@@ -111,7 +139,11 @@ const snapshot = z.object({
     index, count: line, total: line, start: line, end: line, truncated: z.boolean(),
     links: z.array(z.object({nodeId: id, index})),
   }).optional(),
-  symbols: z.array(z.object({ nodeId: id, name: z.string(), line, kind: id.optional(), summary: z.string().optional() })), measure: z.boolean(),
+  parentType: z.strictObject({ nodeId: id, name: z.string() }).optional(),
+  fileGuide: z.strictObject({ typeId: id.optional() }).optional(),
+  symbols: z.array(z.object({ nodeId: id, name: z.string(), line, kind: id.optional(), summary: z.string().optional(),
+    category: z.enum(["type", "definition", "declaration", "field"]).optional(), ownerId: id.optional(),
+    callees: z.array(z.string()).optional(), signature: z.string().optional(), comment: z.string().optional(), truncated: z.boolean().optional() })), measure: z.boolean(),
 });
 export type NodeSourceSpan = z.infer<typeof source>;
 export type ReadingSnapshot = z.infer<typeof snapshot>;
@@ -135,6 +167,7 @@ export const readingMethods = {
     module: aiModule.optional(), generation: index.optional(), nodeId: id.max(256).optional(), classKey: id.max(128).optional() }), result: z.boolean() },
   walk: { params: z.strictObject({ ...stamp, action: walkAction }), result: z.boolean() },
   walkSpeed: { params: z.strictObject({ ...stamp, speed }), result: z.boolean() },
+  readingGuide: { params: z.strictObject({ ...stamp, typeId: id.optional() }), result: z.boolean() },
   readingPage: { params: z.strictObject({ ...stamp, index }), result: z.boolean() },
   readingReady: { params: z.strictObject({}), result: z.null() },
   revealNode: { params: z.strictObject({ ...stamp, ...target }), result: z.boolean() },

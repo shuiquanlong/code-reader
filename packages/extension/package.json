@@ -2,7 +2,7 @@
   "name": "code-reader-local",
   "displayName": "Code Reader",
   "description": "Explore multilingual flowcharts, switch between stages and code, follow calls and optionally request AI explanations.",
-  "version": "0.10.1",
+  "version": "0.10.8",
   "publisher": "local-dev",
   "license": "MIT",
   "repository": {
@@ -262,6 +262,29 @@
           "maximum": 1440,
           "description": "%reading.ai.readingTimeoutMinutes%"
         },
+        "codeReader.ai.architectureRetries": {
+          "type": "integer",
+          "scope": "application",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 5,
+          "description": "%reading.ai.architectureRetries%"
+        },
+        "codeReader.ai.mainFlowConcurrency": {
+          "type": "integer",
+          "scope": "application",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 4,
+          "description": "%reading.ai.mainFlowConcurrency%"
+        },
+        "codeReader.ai.mainFlowGeneration": {
+          "type": "string",
+          "scope": "application",
+          "enum": ["onDemand", "all"],
+          "default": "onDemand",
+          "description": "%reading.ai.mainFlowGeneration%"
+        },
         "codeReader.ai.architectureTimeoutMinutes": {
           "type": "integer",
           "scope": "application",
@@ -379,6 +402,9 @@
         "codeReader.ai.skipConfirmation",
         "codeReader.ai.autoRepair",
         "codeReader.ai.readingTimeoutMinutes",
+        "codeReader.ai.architectureRetries",
+        "codeReader.ai.mainFlowConcurrency",
+        "codeReader.ai.mainFlowGeneration",
         "codeReader.ai.architectureTimeoutMinutes",
         "codeReader.ai.cacheDirectory",
         "codeReader.ai.excludeGlobs",

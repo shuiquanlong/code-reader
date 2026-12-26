@@ -1,5 +1,6 @@
 import type * as vscode from "vscode";
 import type { AiOutline, ReadingAi, ReadingSnapshot } from "@tracer/core";
+import type { GuideWork } from "./fileGuide";
 import type { Saved } from "./copilot";
 
 export const functionKey = (s: ReadingSnapshot) => s.viewKey.replace(/\/p\d+$/, "");
@@ -9,8 +10,8 @@ const graphScope = (root: string, name: string) => JSON.stringify([root, name]);
 const id = (input: Input) => input.resource ? graphScope(input.root, input.resource) : scope(input.root, input.snapshot);
 
 type Input = {
-  root: string; uri: vscode.Uri; snapshot: ReadingSnapshot; kind: "summary" | "outline" | "classes" | "members" | "combined" | "calls" | "map";
-  autoRevision?: string;
+  root: string; uri: vscode.Uri; snapshot: ReadingSnapshot; kind: "guide" | "summary" | "outline" | "classes" | "members" | "combined" | "calls" | "map";
+  autoRevision?: string; guideWork?: GuideWork;
   resource?: string; targetLabel?: string;
   fingerprint: string; whole: boolean; prior?: Saved;
 };
@@ -63,7 +64,8 @@ export class ReadingTasks {
     }));
     this.observer?.(run);
     const en = s.language === "en";
-    const name = run.kind === "calls" ? en ? "Call analysis" : "调用关系分析" :
+    const name = run.kind === "guide" ? en ? "Code guide" : "代码导读" :
+      run.kind === "calls" ? en ? "Call analysis" : "调用关系分析" :
       run.kind === "map" ? en ? "Structure analysis" : "项目结构分析" :
       run.kind === "combined" ? en ? "Summary and overview" : "摘要与概要" :
       run.kind === "members" ? en ? "Member notes" : "成员讲解" :

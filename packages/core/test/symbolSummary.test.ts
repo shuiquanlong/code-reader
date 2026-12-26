@@ -17,6 +17,37 @@ async function open(text: string, file = "sample.cpp", language = "cpp", english
   return doc;
 }
 
+describe("Current-file guide", () => {
+  it("keeps same-named types, nested types, declarations and qualified definitions separate", async () => {
+    const text = `namespace a { class Field { int id; struct Limits { int max; }; public: bool valid(); }; }
+      namespace b { struct Field { int code; bool valid(){ return check(code); } }; }
+      bool a::Field::valid() { return check(id); }
+      bool unknown::Field::valid() { return false; }`;
+    const doc = await open(text);
+    const symbols = doc.symbols!;
+    const a = doc.typeAt?.(text.indexOf("int id"));
+    const b = doc.typeAt?.(text.indexOf("int code"));
+    if (!a || !b) throw new Error("Expected two distinct Field types");
+    expect(a.name).toBe("Field");
+    expect(a.fields?.map(f => f.name)).toEqual(["id"]);
+    expect(b.fields?.map(f => f.name)).toEqual(["code"]);
+    expect(doc.typeAt?.(text.indexOf("int max"))?.name).toBe("Limits");
+    expect(symbols.filter(r => r.owner === symbols.indexOf(a)).map(r => r.name)).toEqual(["Limits", "valid", "a::Field::valid"]);
+    expect(symbols.filter(r => r.owner === symbols.indexOf(b)).map(r => r.callees)).toEqual([["check"]]);
+    expect(symbols.at(-1)?.owner).toBeUndefined();
+    expect(doc.functionAt(text.indexOf("check(id)"))?.name).toBe("a::Field::valid");
+  });
+
+  it("indexes fields on an anonymous C typedef and methods on a Python class", async () => {
+    const c = await open("typedef struct { int id; char tag; } Packet;", "file.c", "c");
+    expect(c.typeAt?.(19)?.name).toBe("Packet");
+    expect(c.typeAt?.(39)?.name).toBe("Packet");
+    expect(c.typeAt?.(19)?.fields?.map(m => m.name)).toEqual(["id", "tag"]);
+    const python = await open("class Field:\n    def get(self):\n        return self.id\n", "field.py", "python");
+    expect(python.symbols?.find(r => r.name === "get")?.owner).toBe(0);
+  });
+});
+
 describe("CPP01 · active language and declarations", () => {
   it.each(["packet.h", "packet.hpp"])("lists C++ prototypes without fabricating a body in %s", async file => {
     const doc = await open(`class Packet {

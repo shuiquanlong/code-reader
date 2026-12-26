@@ -106,7 +106,9 @@ export async function queryRemote(secrets: vscode.SecretStorage, root: string, s
         try {
           const raw = JSON.parse(Buffer.concat(parts).toString("utf8"));
           const text: unknown = raw.choices?.[0]?.message?.content;
-          if (typeof text !== "string" || text.length > 32768 || raw.choices[0].finish_reason === "length") fail("invalid");
+          if (raw.choices?.[0]?.finish_reason === "length" || (typeof text === "string" && text.length > 32768))
+            reject(new SummaryError("invalid", "large"));
+          else if (typeof text !== "string") fail("invalid");
           else resolve(text);
         } catch { fail("invalid"); }
       });

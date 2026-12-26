@@ -1,5 +1,8 @@
 {
   "reading.ai.readingTimeoutMinutes": "生成函数摘要和概要、调用关系、项目结构、类图归纳或成员讲解时，每次模型请求的等待上限（分钟）。0 表示扩展持续等待，可手动取消。模型服务仍可能自行超时。",
+  "reading.ai.architectureRetries": "架构图、主流程目录、业务流程、主流程详情、深入步骤和补连线每个阶段失败后最多自动重试的次数。默认 2，设为 0 关闭自动重试和自动补连线。额外请求可能消耗额度，下次任务生效。",
+  "reading.ai.mainFlowConcurrency": "连续生成主流程时同时等待的最大模型请求数。默认 2，遇到限流或本地模型资源不足时设为 1。下次启动任务时生效。",
+  "reading.ai.mainFlowGeneration": "已授权自动分析后，onDemand 只为选中的主流程生成图表，all 会在进入全局架构后连续补齐所有缺失流程，每条一次请求。深入步骤仍须单独确认函数片段。",
   "reading.ai.architectureTimeoutMinutes": "全局架构和业务流程图的模型等待上限（分钟），下次生成时生效。0 表示扩展持续等待，可手动取消。模型服务仍可能自行超时。",
   "reading.ai.cacheDirectory": "AI 结果和架构文档的本地绝对目录。留空使用扩展的本地存储。按项目分开保存，更换目录不会迁移旧结果。",
   "reading.start": "开启跟随",

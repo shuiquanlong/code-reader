@@ -9,7 +9,7 @@ import { menuActions, primaryAction, ReadingAiToolbar } from "../src/reading/Rea
 import { Labels, labels } from "../src/reading/labels";
 import type { VSCodeHost } from "../src/host/VSCodeHost";
 import { canNavigate, initialState, receive, stampOf } from "../src/reading/state";
-import { anchorViewport, indexSummaries, NO_SUMMARIES, summaryLayout, visibleItems } from "../src/reading/summary";
+import { anchorViewport, indexSummaries, summaryLayout, visibleItems } from "../src/reading/summary";
 
 // Server-side tests exercise the rendered card content without mounting a React Flow canvas.
 vi.mock("../src/canvas/nodes", () => ({ Handles: () => null }));
@@ -88,17 +88,37 @@ describe("entry definition and card summaries", () => {
     expect(generated).not.toMatch(/entry definition|old call tooltip|title=/);
   });
 
+  it("renders the full brief and each guide field directly in the card as escaped text", () => {
+    const brief = "判断缓存的版本是否与当前请求一致，必要时重新读取并更新本地记录";
+    const html = renderCard({ ...node, kind: "start" }, source, [
+      { ...item, brief, detail: "使用场景 · 重新打开文件\n主要流程 · 检查 <input> 后读取\n返回 · 读取结果" },
+    ]);
+    expect(html).toContain("<strong>" + brief + "</strong>");
+    expect(html.match(/class="reader-ai-line"/g)).toHaveLength(3);
+    expect(html).toContain("<b>主要流程</b> · 检查 &lt;input&gt; 后读取");
+    expect(html).not.toMatch(/<input>|height:24px/);
+    const single = renderCard(node, source, [{ ...item, detail: item.brief }]);
+    expect(single).not.toContain("reader-ai-line");
+  });
+
   it("isolates consecutive assignments, including a row with no result in a summarized block", () => {
     const plain = renderCard(node, merged);
     expect(plain).not.toMatch(/data-summary|aria-description|title=|reader-ai/);
     const html = renderCard(node, merged, [item, { nodeId: node.id, spanIndex: 1, brief: "second only" }]);
-    expect(html.match(/reader-ai-cell/g)).toHaveLength(1);
+    expect(html.match(/reader-ai-cell/g)).toHaveLength(2);
     expect(html.match(/reader-ai-expand/g)).toHaveLength(2);
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html.split("</div>")[0]?.split(">")[0]).not.toContain("data-summary");
     const rows = html.split('class="reader-row"');
     expect(rows[1]).not.toMatch(/summary|aria-description|reader-ai-expand/);
     expect(rows[2]).toContain('data-summary="AI · second only"');
+    expect(rows[2]).toContain("<strong>second only</strong>");
+    expect(rows[2]).toContain("<strong>block summary</strong>");
+    expect(rows[2]).toContain('class="reader-ai-line">&lt;img src=x&gt;</span>');
+    const rowOnly = renderCard(node, merged, [{ ...item, spanIndex: 0 }]);
+    expect(rowOnly).toContain('data-annotated="true"');
+    expect(rowOnly.match(/reader-ai-cell/g)).toHaveLength(1);
+    expect(rowOnly.split('class="reader-row"')[2]).not.toContain("reader-ai-cell");
   });
 
   it("does not expand unconfirmed, hidden, missing or synthetic targets", () => {
@@ -117,18 +137,22 @@ describe("local display geometry", () => {
       edges: [{ id: "e", fromNode: "n1", toNode: "n2" }] };
     layoutFlow(graph.nodes, graph.edges);
     const original = structuredClone(graph);
-    const expanded = summaryLayout(graph, indexSummaries([item], [merged]));
+    const measured = new Map([[node.id, 187.2]]);
+    const expanded = summaryLayout(graph, measured);
     expect(graph).toEqual(original);
-    expect(expanded.nodes[0]?.height).toBe(node.height + 24);
+    expect(expanded.nodes[0]?.height).toBe(188);
     expect(expanded.nodes[1]?.height).toBe(node.height);
     expect(expanded.edges).toBe(graph.edges);
-    expect(summaryLayout(graph, NO_SUMMARIES)).toBe(graph);
-    expect(summaryLayout(graph, indexSummaries([{ ...item, brief: "reworded" }], [merged]))).toBe(expanded);
-    expect(summaryLayout(graph, indexSummaries([{ ...item, spanIndex: 1 }], [merged]))).toBe(graph);
+    expect(summaryLayout(graph, new Map())).toBe(graph);
+    expect(summaryLayout(graph, new Map([[node.id, 188]]))).toBe(expanded);
+    expect(summaryLayout(graph, new Map([[node.id, 0]]))).toBe(graph);
+    const taller = summaryLayout(graph, new Map([[node.id, 981], ["n2", 96]]));
+    expect(taller.nodes[1]!.y).toBeGreaterThan(taller.nodes[0]!.y + 981);
+    expect(taller.nodes[1]!.height).toBe(96);
     const view = { x: 91.75, y: -400, zoom: 1.375 };
     const moved = anchorViewport(graph, expanded, view, "n2");
     expect(moved.zoom).toBe(view.zoom);
-    expect(moved.y).toBe(view.y - 24 * view.zoom);
+    expect(moved.y).toBe(view.y - (188 - node.height) * view.zoom);
     expect(anchorViewport(expanded, graph, moved, "n2")).toEqual(view);
     expect(anchorViewport(graph, expanded, view, "n1")).toBe(view);
   });

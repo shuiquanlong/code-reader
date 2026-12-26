@@ -56,7 +56,8 @@ const icons: Record<AiAction, string> = {
   confirmation: "settings-gear", whole: "book",
   automation: "settings-gear", context: "references", outline: "type-hierarchy", hover: "eye",
   classes: "symbol-class", clearClasses: "trash",
-  architecture: "organization", architectureCancel: "stop-circle", architectureSetup: "folder-opened", architectureDoc: "markdown",
+  architecture: "organization", architectureBusiness: "list-tree", architectureFill: "run-all", architectureMain: "git-merge", architectureFlow: "run", architectureBatch: "run-all", architectureRefresh: "refresh",
+  architectureDrill: "inspect", architectureVisit: "eye", architectureCancel: "stop-circle", architectureSetup: "folder-opened", architectureDoc: "markdown",
   architectureSource: "go-to-file", cacheSettings: "folder-opened",
   leave: "close", remote: "cloud", forgetRemote: "trash", cache: "clear-all",
 };
@@ -88,29 +89,41 @@ export function ReadingAiToolbar({ host, snapshot, ai, enabled, tab = "flow", pr
   const legacy = primaryAction(ai);
   const running = flow ? ai?.phase === "running" : classes ? !!ai?.classJob :
     architecture ? !!arch && !["idle", "loading", "error"].includes(arch.phase) : !!info?.startedAt;
+  const guide = flow && !!snapshot.fileGuide;
   const advanced = !!ai?.enhanced;
   const available = flow ? ai?.phase !== "unavailable" : architecture ? !!arch?.root && !arch.blocked && arch.phase !== "loading" :
     project?.phase === "ready" && !!graph?.nodes.length && !snapshot.macros?.active;
   const unavailable = !ai || (!running && !available);
-  const completed = flow ? !!ai?.outline && !!ai.items.length && !ai.pending && !ai.failed &&
+  const completed = guide ? ai?.phase === "done" && !ai.pending : flow ? !!ai?.outline && !!ai.items.length && !ai.pending && !ai.failed &&
     ai.phase === "done" && (!scoped || ai.allPages) :
     classes ? ai?.classGuide?.key === graph?.classKey && ai?.classGuide?.rows.some(row => row.nodeId === "overview") :
-    architecture ? !!arch?.report : !!info?.text;
+    architecture ? !!arch?.report?.catalog && arch.report.hasArchitecture !== false && arch.report.diagrams.length > 1 : !!info?.text;
   const action: AiAction = running ? flow ? "cancel" : "stopAnalysis" :
     flow && (!advanced || ai?.waiting) ? legacy : "analyze";
-  const actions = flow ? menuActions(ai, scoped) : [] as AiAction[];
+  const actions = flow && !guide ? menuActions(ai, scoped) : [] as AiAction[];
   if (advanced) {
-    if (!flow) {
+    if (!flow || guide) {
+      if (guide && !running) {
+        if (!snapshot.macros?.active) actions.push("remote", "forgetRemote", "confirmation");
+        actions.push("cache");
+      }
       if (classes && ai.classGuide && !running) actions.push("clearClasses");
-      if (architecture && arch?.report) actions.push("architectureDoc");
+      if (architecture && arch) {
+        if (!running) {
+          if (arch.report?.catalog?.items.some(item => !item.detail || item.detail.linksPending)) actions.push("architectureBatch");
+          if (arch.report?.catalog?.items.some(item => item.detail)) actions.push("architectureRefresh");
+          actions.push("architecture", "architectureMain", "architectureBusiness");
+        }
+        if (arch.report) actions.push("architectureDoc");
+      }
       actions.push("cacheSettings");
       if (ai.authorized && snapshot.fileName) actions.push("revoke");
     }
-    if (flow && !unavailable && !running && !ai.waiting) actions.unshift("generate", "outline");
+    if (flow && !guide && !unavailable && !running && !ai.waiting) actions.unshift("generate", "outline");
     if (!unavailable && !running) actions.unshift("refreshAnalysis");
     if (arch?.root || project?.root || !unavailable) actions.unshift("moduleAuto");
   }
-  if (flow && !snapshot.diagram && ai?.enhanced && ai.phase === "unavailable" && ai.authorized)
+  if (flow && !guide && !snapshot.diagram && ai?.enhanced && ai.phase === "unavailable" && ai.authorized)
     actions.push("remote", "forgetRemote", "cacheSettings", "cache");
   const expanded = open && enabled && actions.length > 0;
   const job = classes ? ai?.classProgress : flow ? ai : undefined;
@@ -123,16 +136,20 @@ export function ReadingAiToolbar({ host, snapshot, ai, enabled, tab = "flow", pr
   const generated = ai ? Math.max(0, ai.total - ai.pending - ai.failed) : 0;
   const coverage = flow && ai && ai.total > 0 ? t.coverage(generated, ai.total, ai.failed) : "";
   const direct = ai?.skipConfirmation === true;
-  const purpose = flow ? en ? "Summary + overview · Fill missing results" : "摘要 + 概要 · 只补缺少的内容" :
+  const purpose = guide ? snapshot.fileGuide?.typeId
+    ? en ? "Explain this type and its members" : "批量补齐当前类型及其成员的职责"
+    : en ? "Explain types and functions in this file" : "批量补齐当前文件中类型、函数与字段的职责" : flow ? en ? "Summary + overview · Fill missing results" : "摘要 + 概要 · 只补缺少的内容" :
     tab === "calls" ? en ? "Upstream and downstream calls" : "归纳上下游调用链" :
     tab === "map" ? en ? "Directory roles and dependencies" : "归纳目录职责与模块关系" :
-    classes ? t.classes : t.architecture;
+    classes ? t.classes : t.architectureFill;
   const title = unavailable ? flow ? ai?.message || t.unavailable :
     snapshot.macros?.active && !architecture ? (en ? "Disable macro filtering first." : "请先关闭宏筛选。") :
     (en ? "Waiting for the project view to be ready." : "请先准备好当前项目视图。")
     : [label, purpose, ai?.autoModel ?? ai?.model, ai?.phase !== "idle" && coverage,
       direct && ai?.mode === "manual" && ["generate", "regenerate", "retry", "continue"].includes(action) && t.direct].filter(Boolean).join("\n");
-  const notice = failure ? t.failure : flow && !(unavailable && snapshot.diagram) ? ai?.message : undefined;
+  // Statement failures have an inline retry action below the mode switch.
+  const inline = snapshot.diagram && ai?.phase === "error" && ai.failed > 0;
+  const notice = failure ? t.failure : flow && !inline && !(unavailable && snapshot.diagram) ? ai?.message : undefined;
 
   useLayoutEffect(() => {
     if (!expanded) return;
@@ -209,14 +226,15 @@ export function ReadingAiToolbar({ host, snapshot, ai, enabled, tab = "flow", pr
             <span>{purpose}</span>
             {(ai?.autoModel || ai?.model) && <span>{ai.autoModel || ai.model}</span>}
             {flow && ai?.localResult && <span>{snapshot.language === "en" ? "Loaded from local storage" : "已从本地恢复"}</span>}
-            {flow && ai?.enhanced && !ai.moduleAuto && <span>{ai.mode === "off" ? t.off : ai.mode === "hover" ? t.hover :
-              ai.mode === "auto" ? (snapshot.language === "en" ? "Prewarm first batch" : "仅预热首批") : snapshot.language === "en" ? "Manual" : "手动生成"}</span>}
+            {flow && ai?.enhanced && !ai.moduleAuto && <span>{ai.mode === "off" ? t.off : !guide && ai.mode === "hover" ? t.hover :
+              !guide && ai.mode === "auto" ? (snapshot.language === "en" ? "Prewarm first batch" : "仅预热首批") : snapshot.language === "en" ? "Manual" : "手动生成"}</span>}
             {coverage && <span>{coverage}</span>}
           </div>
           {actions.map(name => (
             <button type="button" role={name === "moduleAuto" ? "menuitemcheckbox" : "menuitem"} aria-checked={name === "moduleAuto" ? !!ai?.moduleAuto : undefined} data-action={name} key={name}
               onClick={() => { toggle.current?.focus(); send(name); }}>
-              <Icon name={icons[name]} />{name === "retry" && ai?.overview === "retry" ? t.retryGuide : t[name]}
+              <Icon name={icons[name]} />{name === "retry" && ai?.overview === "retry" ? t.retryGuide :
+                architecture && name === "refreshAnalysis" ? en ? "Rebuild architecture and directory" : "重新生成架构与流程目录" : t[name]}
               {name === "moduleAuto" && <span className="reader-confirm-state" data-direct={!!ai?.moduleAuto}>{ai?.moduleAuto ? t.on : t.off}</span>}
               {name === "confirmation" && <span className="reader-confirm-state" data-direct={direct}>{direct ? t.on : t.off}</span>}
             </button>

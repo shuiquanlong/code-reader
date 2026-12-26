@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, readdir, realpath, rename, unlink, writeFile } 
 import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { sourceDigest } from "./indexFiles";
 
-const owned = /^(?:architecture-(?:en|zh-CN)\.(?:json|md)|(?:classes|calls|map)-[a-f0-9]{64}\.json|fn-[a-f0-9]{64}-(?:en|zh-CN)-(?:outline|(?:hover|summary)-(?:all|\d+))\.json)$/;
+const owned = /^(?:flow-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.md|architecture-(?:en|zh-CN)\.(?:json|md)|(?:classes|calls|map|guide)-[a-f0-9]{64}\.json|fn-[a-f0-9]{64}-(?:en|zh-CN)-(?:outline|(?:hover|summary)-(?:all|\d+))\.json)$/;
 const maxBytes = 8 * 1024 * 1024;
 const missing = (e: unknown) => (e as NodeJS.ErrnoException)?.code === "ENOENT";
 export const functionPrefix = (key: string) => "fn-" + sourceDigest(key) + "-";
@@ -67,7 +67,7 @@ export class AiCache {
     } catch (e) { if (!missing(e) && !(e instanceof SyntaxError)) throw e; }
   }
 
-  write(root: string, name: string, value: unknown, markdown?: string) {
+  write(root: string, name: string, value: unknown, markdown?: string, extra?: { id: string; markdown: string }) {
     const json = JSON.stringify({ schema: 1, value });
     return this.queue(async base => {
       if (!owned.test(name) || !name.endsWith(".json")) throw new Error("Invalid cache name");
@@ -76,20 +76,27 @@ export class AiCache {
       if (markdown === undefined) return replace(file, json);
       const documentName = name.replace(/\.json$/, ".md");
       if (!owned.test(documentName)) throw new Error("Invalid document name");
-      const doc = join(folder, documentName);
-      const previous = await ordinary(doc) ? await readFile(doc, "utf8") : undefined;
-      await replace(doc, markdown);
-      try { await replace(file, json); }
-      catch (error) {
-        if (previous !== undefined) await replace(doc, previous);
-        else await unlink(doc);
+      const documents = [{ name: documentName, text: markdown }];
+      if (extra) documents.unshift({ name: "flow-" + extra.id + ".md", text: extra.markdown });
+      const undo: Array<() => Promise<void>> = [];
+      try {
+        for (const entry of documents) {
+          if (!owned.test(entry.name)) throw new Error("Invalid document name");
+          const doc = join(folder, entry.name);
+          const previous = await ordinary(doc) ? await readFile(doc, "utf8") : undefined;
+          await replace(doc, entry.text);
+          undo.push(() => previous === undefined ? unlink(doc) : replace(doc, previous));
+        }
+        await replace(file, json);
+      } catch (error) {
+        for (const rollback of undo.reverse()) await rollback();
         throw error;
       }
     });
   }
 
-  async document(root: string, language: string) {
-    const name = "architecture-" + language + ".md";
+  async document(root: string, language: string, id?: string) {
+    const name = id ? "flow-" + id + ".md" : "architecture-" + language + ".md";
     if (!owned.test(name)) throw new Error("Invalid document name");
     await this.tail;
     const path = join(await directory(this.base(), root, false), name);

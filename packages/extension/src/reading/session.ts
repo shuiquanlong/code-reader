@@ -4,6 +4,9 @@ import type { AiOutline, HostEvent, Params, WalkAction, ReadingFocus, ReadingSna
 import { focusAt, parseMacroAssumptions, projectMacros, Walkthrough, type ReadingFlow, type ReadingDocument } from "@tracer/core/engine";
 import { elixirNotice, type ElixirOutline, type ElixirProvider } from "./elixir";
 
+type SymbolInfo = NonNullable<ReadingDocument["symbols"]>[number];
+const guideKey = (type?: SymbolInfo) => type ? "type-" + type.start : "";
+
 export type Source = {
   uri: string;
   path: string;
@@ -354,7 +357,7 @@ export class ReadingSession {
       if (reason === "edit" || !switched) this.editUntil = Date.now() + 300;
     }
     if (range || !within || changed) this.selection = range;
-    const key = this.document?.functionAt(offset)?.key ?? "";
+    const key = this.document?.functionAt(offset)?.key ?? guideKey(this.document?.typeAt?.(offset));
     if (this.pinned && this.document && this.currentKey !== undefined && key !== this.currentKey && reason === "cursor") return;
     this.source = input;
     if (this.pinned && reason === "edit") this.pinnedEdit = true;
@@ -421,7 +424,8 @@ export class ReadingSession {
       }
       const doc = this.document;
       const fn = doc.functionAt(this.source.offset);
-      this.currentKey = fn?.key ?? "";
+      const type = !fn ? doc.typeAt?.(this.source.offset) : undefined;
+      this.currentKey = fn?.key ?? guideKey(type);
       if (this.selection && (!fn || this.selection.end > fn.end)) {
         this.selection = undefined;
         this.currentKey = undefined;
@@ -442,16 +446,7 @@ export class ReadingSession {
           void this.outline?.load().catch(() => undefined);
           return;
         }
-        const list = doc.symbols?.length ? doc.symbols : doc.functions;
-        const symbols = list.map((s, i) => ({ nodeId: "fn-" + i, name: s.name, line: s.line,
-          ...("kind" in s ? { kind: s.kind, summary: s.summary } : {}) }));
-        const sources = list.map((s, i) => ({
-          nodeId: "fn-" + i, calls: [],
-          spans: [{ spanIndex: 0, start: s.start, end: s.start, line: s.line, text: s.name }],
-        }));
-        this.publish({ title: this.en ? "File symbols" : "文件符号", line: 1, diagram: null, symbols, sources,
-          notice: this.en ? "Select a symbol or place the cursor inside a function." :
-            symbols.length ? "选择符号，或将光标移入函数体。" : "当前文件没有可显示的符号。" });
+        this.publishGuide(doc, type);
         return;
       }
       const previous = doc.layoutCount;
@@ -482,11 +477,55 @@ export class ReadingSession {
     }
   }
 
-  private publish(data: Pick<ReadingSnapshot, "title" | "line" | "diagram" | "sources" | "symbols" | "notice" | "page">) {
+  guide(request: Params<"readingGuide">) {
+    const doc = this.document;
+    if (!doc || !this.accepts(request) || this.pinnedEdit || this.source?.language === "elixir") return false;
+    const type = request.typeId === undefined ? undefined : doc.symbols?.find((s, i) =>
+      s.category === "type" && "fn-" + i === request.typeId);
+    if (request.typeId !== undefined && !type) return false;
+    this.cancel();
+    this.selection = this.flow = this.player = undefined;
+    this.started = performance.now();
+    this.publishGuide(doc, type);
+    return true;
+  }
+
+  private publishGuide(doc: ReadingDocument, type?: SymbolInfo) {
+    this.currentKey = guideKey(type);
+    const symbols: ReadingSnapshot["symbols"] = [];
+    const sources: ReadingSnapshot["sources"] = [];
+    const add = (symbol: typeof symbols[number], start: number) => {
+      symbols.push(symbol);
+      sources.push({ nodeId: symbol.nodeId, calls: [],
+        spans: [{ spanIndex: 0, start, end: start, line: symbol.line, text: symbol.name }] });
+    };
+    let typeId: string | undefined;
+    const list = doc.symbols?.length ? doc.symbols : doc.functions;
+    list.forEach((s, i) => {
+      const nodeId = "fn-" + i;
+      if (s === type) typeId = nodeId;
+      add({ nodeId, name: s.name, line: s.line, ...("kind" in s ?
+        { kind: s.kind, summary: s.summary, category: s.category, callees: s.callees, signature: s.signature, comment: s.comment,
+          truncated: s.truncated, ownerId: s.owner === undefined ? undefined : "fn-" + s.owner } :
+        { category: "definition" as const }) }, s.start);
+      if ("fields" in s) s.fields?.forEach((field, j) => {
+        add({ nodeId: nodeId + "-field-" + j, ownerId: nodeId, name: field.name, category: "field",
+          line: field.line, signature: field.signature, comment: field.comment }, field.start);
+      });
+    });
+    this.publish({ title: type?.name ?? (this.en ? "File overview" : "文件概览"), line: type?.line ?? 1,
+      diagram: null, symbols, sources, fileGuide: symbols.length ? { typeId } : undefined,
+      notice: symbols.length ? undefined : this.en ? "No symbols in this file." : "当前文件没有可显示的符号。" });
+  }
+
+  private publish(data: Pick<ReadingSnapshot, "title" | "line" | "diagram" | "sources" | "symbols" | "fileGuide" | "notice" | "page">) {
     this.busy = false;
     this.pendingKey = undefined;
     this.focus = data.diagram && this.source ? focusAt(data.sources, this.source.offset) : null;
+    const owner = data.diagram && this.source ? this.document?.functionAt(this.source.offset)?.owner : undefined;
+    const parent = owner === undefined ? undefined : this.document?.symbols?.[owner];
     this.snapshot = {
+      parentType: parent && { nodeId: "fn-" + owner, name: parent.name },
       kind: "event", type: "readingSnapshot", ...this.stamp(), ...data,
       fileName: this.source?.path.split("/").at(-1) ?? "",
       macros: !this.pinnedEdit && (this.source?.language === "c" || this.source?.language === "cpp")

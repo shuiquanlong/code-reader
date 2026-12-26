@@ -8,6 +8,7 @@ import { anchorProject, projectLayout, projectSelection } from "../src/reading/p
 import { ProjectActions, ProjectDetails, projectNodes } from "../src/reading/ProjectCards";
 import { ReadingProject, ReadingTabs } from "../src/reading/ReadingProject";
 import { ReadingArchitecture } from "../src/reading/ReadingArchitecture";
+import { FileGuide } from "../src/reading/FileGuide";
 import { ClassGuide } from "../src/reading/ClassGuide";
 import { Labels, labels } from "../src/reading/labels";
 
@@ -51,6 +52,9 @@ describe("reading project updates", () => {
           total: 0, pending: 0, failed: 0, batch: 0, batches: 0,
           architecture: { phase: "idle", root: blocked ? undefined : "reader", blocked } }} />);
     expect(render()).toContain("点击顶部「AI 分析」");
+    expect(render()).toContain('data-view="main"');
+    expect(render()).toContain("全局主流程");
+    expect(render()).toContain("业务流程");
     expect(render()).not.toContain('data-action="architecture" disabled');
     expect(render()).toContain("启用手动模式");
     expect(render("trust")).toContain("管理工作区信任");
@@ -58,6 +62,26 @@ describe("reading project updates", () => {
     expect(render("choose")).toContain("选择项目文件夹");
     expect(render("remote")).toContain("本地窗口");
     expect(render("workspace")).not.toContain('data-action="architecture"');
+  });
+
+  it("replaces a main flow independently while keeping the saved architecture key", () => {
+    const base = receive(initialState, snapshot);
+    const scan = { key: "same", model: "demo", time: 1, files: 3, sampled: 3, skipped: 0 };
+    const report = { ...scan, diagrams: [{ title: "Modules", graph }, { title: "Flow", graph }] };
+    const update = (key?: string): Extract<HostEvent, { type: "readingAi" }> => ({
+      kind: "event", type: "readingAi", ...stampOf(snapshot), viewKey: snapshot.viewKey,
+      ai: { phase: "idle", mode: "manual", items: [], visible: true, authorized: true, total: 0, pending: 0,
+        batch: 0, batches: 0, failed: 0, architecture: { phase: "idle", report: { ...report,
+          mainFlow: key ? { ...scan, graph, title: "Entry", key } : undefined } } },
+    });
+    const before = receive(base, update());
+    const first = receive(before, update("one"));
+    const progress = receive(first, update("one"));
+    expect(progress.ai?.architecture?.report).toBe(first.ai?.architecture?.report);
+    expect(progress.ai?.architecture?.report?.mainFlow?.key).toBe("one");
+    const after = receive(progress, update("two"));
+    expect(after.ai?.architecture?.report?.mainFlow?.key).toBe("two");
+    expect(after.ai?.architecture?.report?.diagrams).toEqual(report.diagrams);
   });
 
   it("rejects stale project responses and retains the exact source and flow objects", () => {
@@ -140,12 +164,36 @@ describe("reading project updates", () => {
     expect(projectLayout(classes, true, true).boxes[0]?.height).toBe(116);
   });
 
+  it("lists local evidence or AI notes inline, retains signatures and isolates type members", () => {
+    const symbols: ReadingSnapshot["symbols"] = [
+      { nodeId: "a", name: "Packet", line: 10, category: "type", comment: "@ingroup IO\n@brief 单字节报文。" },
+      { nodeId: "b", ownerId: "a", name: "valid", line: 23, category: "definition", signature: "bool valid() const" },
+      { nodeId: "c", ownerId: "a", name: "raw", line: 30, category: "field", signature: "unsigned raw" },
+      { nodeId: "d", name: "send", line: 50, category: "definition", signature: "void send()" },
+    ];
+    const render = (typeId?: string) => renderToStaticMarkup(<FileGuide
+      snapshot={{ ...snapshot, diagram: null, fileGuide: { typeId }, symbols }}
+      notes={[{ nodeId: "b", brief: "判断报文是否合法。", detail: "排除保留值。<img>" }]}
+      enabled open={vi.fn()} reveal={vi.fn()} />);
+    const file = render();
+    expect(file).toContain("单字节报文。");
+    expect(file).toContain("Packet · 成员");
+    expect(file).toContain("send · 流程");
+    const type = render("a");
+    expect(type).not.toContain("send");
+    expect(type).toContain("valid · 流程");
+    expect(type).toContain("判断报文是否合法。");
+    expect(type).toContain("排除保留值。&lt;img&gt;");
+    expect(type).toContain("bool valid() const");
+    expect(type).toContain("unsigned raw");
+  });
+
   it("localizes the tabs and offers only the actions valid for the current phase", () => {
     const en = renderToStaticMarkup(<Labels.Provider value={labels("en")}>
       <ReadingTabs tab="calls" change={vi.fn()} enabled />
     </Labels.Provider>);
     expect(en).toContain('data-tab="calls" aria-pressed="true"');
-    expect(en).toMatch(/Flow.*Calls.*Classes.*Project/);
+    expect(en).toMatch(/Guide.*Calls.*Classes.*Project/);
     const render = (phase: ProjectState["phase"]) => renderToStaticMarkup(
       <ReadingProject session="s" view="calls" history={new ViewHistory()} command={vi.fn()}
         project={{ ...ready, phase, message: "<img>" }} />,

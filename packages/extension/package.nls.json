@@ -1,5 +1,8 @@
 {
   "reading.ai.readingTimeoutMinutes": "Wait limit in minutes per function summary, AI flow, call analysis, structure analysis, class diagram or member explanation request. 0 waits until completion or cancellation. Provider limits still apply.",
+  "reading.ai.architectureRetries": "Automatic retries per failed architecture, directory, business flow, main flow, drill or link repair stage. Defaults to 2. Set to 0 to disable retries and automatic link repair. Additional requests may use quota. Applies to new runs.",
+  "reading.ai.mainFlowConcurrency": "Maximum simultaneous model requests when generating main flows. Defaults to 2. Set to 1 for rate limits or constrained local models. Applies to the next run.",
+  "reading.ai.mainFlowGeneration": "After enabling automatic analysis, onDemand generates selected flows. With all, visiting Architecture fills every missing flow with one request each. Code excerpts still require separate approval.",
   "reading.ai.architectureTimeoutMinutes": "Wait limit for the next architecture and business flow generation, in minutes. 0 waits until completion or cancellation. Provider timeouts still apply.",
   "reading.ai.cacheDirectory": "Absolute local folder for AI results and architecture reports. Empty uses extension storage. Projects are isolated. Changing folders does not migrate old results.",
   "reading.start": "Start Following Cursor",

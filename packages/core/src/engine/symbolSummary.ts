@@ -11,6 +11,13 @@ export interface ReadingSymbol {
   name: string;
   kind: string;
   summary: string;
+  category: "type" | "definition" | "declaration";
+  signature: string;
+  comment?: string;
+  owner?: number;
+  callees?: string[];
+  fields?: { name: string; signature: string; comment?: string; line: number; start: number }[];
+  truncated?: boolean;
 }
 
 function declarator(node: Node) {
@@ -46,8 +53,12 @@ export function leading(node: Node, text: string, limit = 480) {
 }
 
 /** File-local evidence only. A spelling match is never presented as overload resolution. */
-export function fileSummaries(root: Node, text: string, en: boolean, portable?: LanguageSpec) {
+export function fileSummaries(root: Node, text: string, en: boolean, portable?: LanguageSpec,
+  readFields?: (node: Node, body: Node, symbol: ReadingSymbol) => void) {
   const symbols: ReadingSymbol[] = [];
+  const types = new Map<string, number | null>();
+  const owners = new Map<number, string>();
+  const typeNodes = new Map<number, number>();
   const names = new Map<string, ReadingSymbol[]>();
   const definitions = new Map<number, ReadingSymbol>();
   const kinds = portable ? [...portable.functions, ...Object.keys(portable.types)]
@@ -55,7 +66,8 @@ export function fileSummaries(root: Node, text: string, en: boolean, portable?: 
   for (const n of root.descendantsOfType(kinds)) {
     if (!n?.isNamed || n.isMissing) continue;
     const type = portable ? !!portable.types[n.type] : n.type.endsWith("_specifier");
-    const name = portable ? (type ? nameOf(n) : functionLabel(n)) : type ? n.childForFieldName("name")?.text : cName(n);
+    const name = portable ? (type ? nameOf(n) : functionLabel(n)) : type ? n.childForFieldName("name")?.text ??
+      (n.parent?.type === "type_definition" ? n.parent.childForFieldName("declarator")?.text : undefined) : cName(n);
     if (!name) continue;
     const body = portable && !type ? portableBody(portable, n) : n.childForFieldName("body");
     const defined = portable ? !!body : n.type === "function_definition";
@@ -65,7 +77,8 @@ export function fileSummaries(root: Node, text: string, en: boolean, portable?: 
     const end = !portable && defined ? signatureEnd(n) : body?.startIndex;
     const signature = text.slice(base.startIndex, Math.min(end ?? n.endIndex, base.startIndex + 420)).replace(/\s+/g, " ").trim();
     const comment = leading(base, text);
-    const last = body && body.endIndex > n.endIndex ? body : n;
+    const last = type && body && n.parent?.type === "type_definition" ? n.parent :
+      body && body.endIndex > n.endIndex ? body : n;
     const info = [(en ? "Current file" : "仅当前文件") + " · " + kind + " · L" + line + "–" + (last.endPosition.row + 1), signature];
     if (type && body) {
       const members = body.namedChildren.filter((m): m is Node => !!m && (m.type === "field_declaration" ||
@@ -75,13 +88,49 @@ export function fileSummaries(root: Node, text: string, en: boolean, portable?: 
       if (list.length) info.push((en ? "Members · " : "成员 · ") + list.join("  ") + (members.length > 8 ? " …" : ""));
     }
     info.push(comment ? (en ? "Comment · " : "前导注释 · ") + comment : en ? "No leading comment" : "无前导注释");
-    const item = { name, start: n.startIndex, end: last.endIndex, kind, line, summary: info.join("\n") };
+    const item: ReadingSymbol = { name, start: n.startIndex, end: last.endIndex, kind, line, summary: info.join("\n"),
+      category: type ? "type" : defined ? "definition" : "declaration", signature, comment: comment || undefined };
+    if (!type && body && body.endIndex - body.startIndex < 32768) {
+      const names = new Set<string>();
+      for (const call of body.descendantsOfType(["call_expression", "call", "method_invocation"])) {
+        const callee = call?.childForFieldName("function") ?? call?.childForFieldName("name");
+        const id = callee?.childForFieldName("field") ?? callee?.childForFieldName("property") ??
+          callee?.childForFieldName("name") ?? callee;
+        if (id && id.endIndex - id.startIndex < 64 && /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(id.text)) names.add(id.text);
+        if (names.size === 6) break;
+      }
+      if (names.size) item.callees = [...names];
+    }
+    const scope: string[] = [];
+    for (let p = n.parent; p; p = p.parent) {
+      const owner = typeNodes.get(p.id);
+      if (owner !== undefined && symbols[owner]) {
+        item.owner ??= owner;
+        scope.unshift(symbols[owner].name);
+      } else if (p.type === "namespace_definition") {
+        scope.unshift(p.childForFieldName("name")?.text ?? "(anonymous)");
+      } else if (portable ? portable.functions.includes(p.type) : p.type === "function_definition") break;
+    }
+    if (type && body) {
+      typeNodes.set(n.id, symbols.length);
+      const key = [...scope, name].join("::");
+      types.set(key, types.has(key) ? null : symbols.length);
+      readFields?.(n, body, item);
+    } else if (!portable && name.includes("::")) {
+      // Resolve a qualified out-of-class definition only to a unique type in this buffer.
+      const qualifier = name.slice(0, name.lastIndexOf("::")).replace(/<[^<>]*>/g, "");
+      owners.set(symbols.length, [...scope, qualifier].join("::").replace(/^::/, ""));
+    }
     symbols.push(item);
     definitions.set(item.start, item);
     const short = name.split("::").at(-1) ?? name;
     const matches = names.get(short) ?? [];
     matches.push(item);
     names.set(short, matches);
+  }
+  for (const [index, qualifier] of owners) {
+    const symbol = symbols[index];
+    if (symbol) symbol.owner = types.get(qualifier) ?? undefined;
   }
   function candidate(name: string) {
     const list = names.get(name);
@@ -123,5 +172,6 @@ export function fileSummaries(root: Node, text: string, en: boolean, portable?: 
       "Current file · " + n.text + " · No declaration available" :
       "仅当前文件 · " + n.text + " · 未获取声明") : undefined);
   }
-  return { symbols, annotateCalls, entryDefinition, hover };
+  return { symbols, annotateCalls, entryDefinition, hover,
+    ownerOf: (node: Node) => definitions.get(node.startIndex)?.owner };
 }

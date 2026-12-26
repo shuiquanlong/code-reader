@@ -148,8 +148,106 @@ function taskId(task: string) {
   return id;
 }
 
+describe("Current-file guide and background analysis", () => {
+  const text = `struct Field {
+    // local-only comment
+    int id = 123456;
+    bool valid() { return check(id); }
+    ${Array.from({ length: 13 }, (_, i) => "int get" + i + "() { return id; }").join("\n")}
+  };
+  class Other { int data; };
+  void run() { submit(); }`;
+  const open = async (cache: AiCache) => {
+    const f = await setup(text, "manual", true, async () => ({ files: [], excerpts: [], valid: async () => true }), undefined, cache);
+    f.doc.isDirty = false;
+    f.api.window.showQuickPick.mockImplementation(async choices => choices[0]);
+    const current = () => f.session.status().snapshot!;
+    const act = (action: "moduleAuto" | "visit" | "analyze" | "refreshAnalysis") =>
+      f.ctrl.action({ ...stampOf(current()), viewKey: current().viewKey, module: "flow", action });
+    return { ...f, current, act };
+  };
+
+  it("switches between file, struct and function, without reparsing or accepting stale navigation", async () => {
+    const dir = await mkdtemp(resolve(tmpdir(), "guide-"));
+    const f = await open(new AiCache(() => dir));
+    const type = f.current();
+    expect(type.fileGuide?.typeId).toBe("fn-0");
+    expect(type.title).toBe("Field");
+    expect(f.session.guide({ ...stampOf(type), typeId: "fn-1" })).toBe(false);
+    expect(f.session.guide(stampOf(type))).toBe(true);
+    expect(f.current().fileGuide?.typeId).toBeUndefined();
+    expect(f.session.guide(stampOf(type))).toBe(false);
+    f.session.move({ ...f.source, offset: text.indexOf("int data") }, "cursor");
+    await wait(() => f.current().title === "Other");
+    f.session.move({ ...f.source, offset: text.indexOf("check(id)") }, "cursor");
+    await wait(() => f.current().diagram);
+    expect(f.current().fileGuide).toBeUndefined();
+    expect(f.session.status().parses).toBe(1);
+    expect(f.run.requests).toHaveLength(0);
+  });
+
+  it("joins automatic visits, saves batches in the background and reuses only matching rows", async () => {
+    const dir = await mkdtemp(resolve(tmpdir(), "guide-"));
+    const cache = new AiCache(() => dir);
+    const f = await open(cache);
+    let finish!: () => void;
+    f.settings.delayed = new Promise<void>(resolve => { finish = resolve; });
+    f.act("visit");
+    expect(f.run.requests).toHaveLength(0);
+    f.act("moduleAuto");
+    await wait(() => f.ctrl.status()?.moduleAuto);
+    f.act("visit");
+    await wait(() => f.run.requests.length);
+    expect(f.ctrl.status()?.functionJob?.kind).toBe("guide");
+    expect(f.ctrl.status()?.functionJob?.timeoutMinutes).toBe(0);
+    expect(f.run.requests[0]).not.toMatch(/local-only|123456|handle.cpp|Other|submit|return check/);
+    expect(f.session.guide(stampOf(f.current()))).toBe(true);
+    f.act("visit");
+    await wait(() => f.ctrl.status()?.functionJob);
+    f.ctrl.detach();
+    finish();
+    await wait(() => f.run.requests.length === 3);
+    const targets = f.run.requests.flatMap(r => payloadOf(r).targets.map((t: { target: string }) => t.target));
+    expect(targets.length).toBe(f.current().symbols.length);
+    expect(new Set(targets).size).toBe(targets.length);
+    expect(f.run.approvals).toHaveLength(1);
+    const next = await open(cache);
+    await wait(() => next.ctrl.status()?.localResult);
+    expect(next.ctrl.status()?.fileNotes).toHaveLength(16);
+    expect(next.ctrl.status()?.pending).toBe(0);
+    next.act("analyze");
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(next.run.requests).toHaveLength(0);
+    next.settings.failAt = 2;
+    next.act("refreshAnalysis");
+    await wait(() => next.ctrl.status()?.phase === "error");
+    expect(next.ctrl.status()?.fileNotes).toHaveLength(16);
+    const again = await open(cache);
+    await wait(() => again.ctrl.status()?.localResult);
+    expect(again.ctrl.status()?.fileNotes).toHaveLength(16);
+  });
+
+  it("keeps previous batches, then requests just the missing targets", async () => {
+    const dir = await mkdtemp(resolve(tmpdir(), "guide-"));
+    const cache = new AiCache(() => dir);
+    const f = await open(cache);
+    f.settings.failAt = 2;
+    f.act("analyze");
+    await wait(() => f.ctrl.status()?.phase === "error");
+    expect(f.ctrl.status()?.fileNotes).toHaveLength(12);
+    const next = await open(cache);
+    next.act("analyze");
+    await wait(() => next.ctrl.status()?.phase === "done");
+    expect(next.run.requests.map(r => payloadOf(r).targets.length)).toEqual([4]);
+    expect(next.session.guide(stampOf(next.current()))).toBe(true);
+    next.act("analyze");
+    await wait(() => next.ctrl.status()?.phase === "done");
+    expect(next.run.requests.map(r => payloadOf(r).targets.length)).toEqual([4, 3]);
+  });
+});
+
 describe("automatic continuation for long functions", () => {
-  async function longFunction(count = 130, cache?: AiCache) {
+  async function longFunction(count = 130, cache?: AiCache, rowsReply?: (input: string) => string | undefined) {
     const f = await setup(count, "manual", true, async () => ({ files: [], excerpts: [], valid: async () => true }), undefined, cache);
     f.doc.isDirty = false;
     f.api.window.showQuickPick.mockImplementation(async choices => choices[0]);
@@ -158,7 +256,7 @@ describe("automatic continuation for long functions", () => {
     const send = f.model.sendRequest;
     f.model.sendRequest = async input => {
       f.settings.reply = payloadOf(input[0]!).scope === "outline"
-        ? JSON.stringify({ nodes: [{ id: "one", target: "t0", title: "开始处理" }], edges: [] }) : undefined;
+        ? JSON.stringify({ nodes: [{ id: "one", target: "t0", title: "开始处理" }], edges: [] }) : rowsReply?.(input[0]!);
       return send(input);
     };
     const enable = async () => {
@@ -170,6 +268,35 @@ describe("automatic continuation for long functions", () => {
       .flatMap(p => p.targets.map((t: { target: string }) => t.target));
     return { ...f, act, enable, rows };
   }
+
+  it("still generates and restores an outline when one of nine rows fails validation, then fills only the gap", async () => {
+    const dir = await mkdtemp(resolve(tmpdir(), "reader-partial-outline-"));
+    const cache = new AiCache(() => dir);
+    const f = await longFunction(9, cache, input => {
+      const data = payloadOf(input);
+      return JSON.stringify({ items: data.targets.map(({ target }: { target: string }) => ({
+        target, brief: "处理数据", detail: target === "t8" ? "command:private-marker" : "value.get<uint64_t>()",
+      })), function: data.scope === "function" ? { brief: "发送消息", usage: "处理输入", steps: "依次发送", returns: "无" } : undefined });
+    });
+    await f.enable();
+    await wait(() => f.run.requests.length && !f.ctrl.status()?.functionJob);
+    expect(f.ctrl.status()).toMatchObject({ phase: "error", total: 9, failed: 1, pending: 0 });
+    expect(f.ctrl.status()?.outline?.nodes[0]?.title).toBe("开始处理");
+    expect(f.run.requests.map(input => payloadOf(input).scope)).toEqual(["function", "fragments", "outline"]);
+    expect(f.run.requests[1]).toContain("without angle brackets");
+    expect(f.run.approvals).toHaveLength(1);
+    expect(JSON.stringify([f.run.requests, f.run.states])).not.toContain("private-marker");
+    const next = await longFunction(9, cache);
+    await wait(() => next.ctrl.status()?.localResult);
+    expect(next.ctrl.status()?.outline?.nodes[0]?.title).toBe("开始处理");
+    expect(next.ctrl.status()?.pending).toBe(1);
+    next.act("analyze");
+    await wait(() => next.run.requests.length && !next.ctrl.status()?.functionJob);
+    expect(next.run.requests.map(input => payloadOf(input).scope)).not.toContain("outline");
+    expect(next.rows()).toEqual(["t8"]);
+    expect(next.ctrl.status()).toMatchObject({ phase: "done", failed: 0, pending: 0, total: 9 });
+    expect(next.ctrl.status()?.outline?.nodes[0]?.title).toBe("开始处理");
+  });
 
   it("runs past four batches through the guide and outline without another preview", async () => {
     const f = await longFunction();
@@ -910,7 +1037,8 @@ describe("AI class diagram", () => {
   it("works outside functions, confirms once and never attaches paths, annotations or UI ids", async () => {
     const f = await fixture().start();
     f.settings.skip = true;
-    expect(f.ctrl.status()?.phase).toBe("unavailable");
+    expect(f.ctrl.status()?.phase).toBe("idle");
+    expect(f.session.status().snapshot?.fileGuide).toBeDefined();
     expect(f.send("classes")).toBe(false);
     const result = await f.ask();
     expect(result.classGuide?.rows.map(r => r.nodeId)).toEqual(["overview", "reader-id", "packet-id", "pair-id", "m1", "m2"]);
@@ -1422,7 +1550,7 @@ describe("manual Copilot session", () => {
     const state = await f.settle("generate");
     expect(state).toMatchObject({ phase: "error", failed: 1, pending: 0, total: 8 });
     expect(state.message).toContain("L5");
-    expect(state.message).toContain("受限内容");
+    expect(state.message).toContain("受限内容（链接或命令）");
     expect(state.items).toHaveLength(7);
     expect(JSON.stringify(f.run.states)).not.toContain("private-marker");
     expect(f.run.requests).toHaveLength(1);

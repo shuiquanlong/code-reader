@@ -51,7 +51,10 @@ export function receive(state: ReadingState, event: HostEvent): ReadingState {
         state.snapshot.viewKey !== event.viewKey) return state;
     // Scanning can publish progress while the previous diagram stays on screen.
     const prior = state.ai?.architecture?.report;
-    const ai = prior && event.ai.architecture?.report?.key === prior.key ?
+    const ai = prior && event.ai.architecture?.report?.key === prior.key &&
+      event.ai.architecture.report.business?.key === prior.business?.key &&
+      event.ai.architecture.report.mainFlow?.key === prior.mainFlow?.key &&
+      event.ai.architecture.report.catalog?.revision === prior.catalog?.revision ?
       { ...event.ai, architecture: { ...event.ai.architecture, report: prior } } : event.ai;
     const changed = !sameItems(visibleItems(state.ai), visibleItems(ai));
     if (!changed && state.ai && sameItems(state.ai.items, ai.items)) {

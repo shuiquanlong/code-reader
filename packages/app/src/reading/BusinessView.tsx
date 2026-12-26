@@ -2,11 +2,57 @@ import { useMemo, useState, type ComponentProps } from "react";
 import { layoutFlow, type AiItem, type AiOutline, type Diagram, type ReadingAi } from "@tracer/core";
 import { ReadingCanvas } from "./ReadingCanvas";
 import { DetailDialog } from "./ReadingSummary";
-import { Icon } from "../ui/Icon";
+import { Icon, IconButton } from "../ui/Icon";
+import { labels } from "./labels";
 
 const empty: AiItem[] = [];
 export function visibleOutline(ai?: ReadingAi) {
   return ai?.visible && ai.mode !== "off" ? ai.outline : undefined;
+}
+
+type ModesProps = {
+  ai: ReadingAi; en: boolean; enabled: boolean; paged: boolean; overview: boolean;
+  setDetailKey(key?: string): void;
+  request(action: "outline" | "show" | "retry"): void;
+};
+
+export function FunctionModes({ ai, en, enabled, paged, overview, setDetailKey, request }: ModesProps) {
+  const [dismissed, dismiss] = useState<string>();
+  const t = labels(en ? "en" : "zh-CN").ai;
+  const outline = visibleOutline(ai);
+  const running = ai.phase === "running";
+  const hint = outline ? overview
+    ? outline.partial ? en ? "AI · Partial source" : "AI 推断 · 源码覆盖不完整"
+      : en ? "AI flow · Select a step for source" : "AI 推断 · 点击步骤查看源码"
+    : paged ? en ? "All function sections" : "归纳整个函数的所有分段" : ""
+    : running ? ai.functionJob?.kind === "outline" || ai.functionJob?.kind === "combined"
+      ? en ? "Generating overview…" : "正在生成概要…" : en ? "Analysis in progress" : "分析进行中"
+    : ai.outline ? en ? "Show saved overview" : "可查看已保存的概要"
+    : ai.mode === "off" ? en ? "Enable AI to generate an overview" : "启用 AI 后可生成概要"
+    : en ? "Select Overview to generate it" : "点击「概要」单独生成";
+  const failed = ai.phase === "error" && ai.failed > 0 && ai.message;
+  function openOverview() {
+    setDetailKey(undefined);
+    if (!outline) request(ai.outline && ai.mode !== "off" ? "show" : "outline");
+  }
+  return <>
+    <div className="reader-mode">
+      <div role="group" aria-label={en ? "Detail level" : "图的详细程度"}>
+        <button type="button" aria-pressed={!overview} disabled={!enabled || !outline}
+          onClick={() => setDetailKey(outline?.key)}>{en ? "Detail" : "详细"}</button>
+        <button type="button" aria-pressed={overview} disabled={!enabled || (!outline && running)}
+          title={outline ? outline.origin : hint} onClick={openOverview}>{en ? "Overview" : "概要"}</button>
+      </div>
+      <span title={outline?.origin ?? hint}>{hint}</span>
+    </div>
+    {failed && failed !== dismissed && <div className="reader-row-failure" role="status">
+      <Icon name="warning" /><span>{failed}</span>
+      <button type="button" disabled={!enabled} className="reader-retry" onClick={() => request("retry")}>
+        {t.retryCount(ai.failed)}
+      </button>
+      <IconButton icon="close" label={t.close} onClick={() => dismiss(failed)} />
+    </div>}
+  </>;
 }
 
 // Never splice in local flow nodes, labels, start/end points or default links.

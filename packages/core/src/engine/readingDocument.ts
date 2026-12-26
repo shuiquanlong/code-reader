@@ -10,10 +10,11 @@ import { fileSummaries, cName, type ReadingSymbol } from "./symbolSummary";
 import { buildSummaryPlan, type SummaryPlan } from "./summaryPlan";
 import { entryUsage } from "./entryUsage";
 import { languageById, languageForPath, type LanguageSpec } from "./languages";
+import { classMembers } from "./classMembers";
 import { intervalLookup } from "./sourceMap";
 import { assignmentName } from "./portableSyntax";
 
-export type ReadingFunction = { key: string; name: string; start: number; end: number; line: number };
+export type ReadingFunction = { owner?: number; key: string; name: string; start: number; end: number; line: number };
 export type ReadingFlow = {
   diagram: Diagram; sources: NodeSourceSpan[]; truncated: boolean; warning?: string;
   semantic?: SemanticFlow; pages?: ReturnType<typeof flowPages>;
@@ -26,6 +27,7 @@ export interface ReadingDocument {
   readonly functions: readonly ReadingFunction[];
   readonly layoutCount: number;
   functionAt(offset: number): ReadingFunction | undefined;
+  typeAt?(offset: number): ReadingSymbol | undefined;
   readonly symbols?: readonly ReadingSymbol[];
   hover?(offset: number): string | undefined;
   build(key: string, selection?: { start: number; end: number }): ReadingFlow;
@@ -65,7 +67,12 @@ export async function createReadingDocument(engine: Engine, path: string, text: 
   try {
     const cFamily = spec.id === "c" || spec.id === "cpp";
     const portable = cFamily ? undefined : spec;
-    const cards = fileSummaries(tree.rootNode, text, english, portable);
+    const cards = fileSummaries(tree.rootNode, text, english, portable, (node, body, symbol) => {
+      const result = classMembers(body, spec.id, text, node.type === "class_specifier");
+      symbol.fields = result.members.filter(m => m.kind === "field");
+      symbol.truncated = result.truncated || undefined;
+    });
+    const typeLookup = intervalLookup(cards.symbols.filter(item => item.category === "type"));
     const functions: ReadingFunction[] = [];
     const nodes = new Map<string, { node: Node; name: string }>();
     const occurrences = new Map<string, number>();
@@ -81,7 +88,7 @@ export async function createReadingDocument(engine: Engine, path: string, text: 
       const ordinal = occurrences.get(scope) ?? 0;
       occurrences.set(scope, ordinal + 1);
       const key = `${scope}#${ordinal}`;
-      functions.push({ key, name, start, end, line: node.startPosition.row + 1 });
+      functions.push({ key, name, start, end, owner: cards.ownerOf(node), line: node.startPosition.row + 1 });
       nodes.set(key, { node, name });
     }
     const lookup = intervalLookup(functions);
@@ -89,7 +96,7 @@ export async function createReadingDocument(engine: Engine, path: string, text: 
     let disposed = false;
     let layouts = 0;
     return {
-      functions, symbols: cards.symbols,
+      functions, symbols: cards.symbols, typeAt: offset => disposed ? undefined : typeLookup(offset),
       hover: offset => disposed ? undefined : cards.hover(offset),
       get layoutCount() { return layouts; },
       functionAt(offset) {

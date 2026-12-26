@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { aiItem, aiOutline, type ProjectGraph } from "@tracer/core";
+import { guidePlan, guideReply, guideScope, readNotes, scheduleGuide, type GuidePlan, type GuideWork } from "./fileGuide";
 import { classFile, functionPrefix, type AiCache } from "./aiCache";
 import type { ArchitectureRun, ArchitectureService, ArchitectureTarget } from "./architectureService";
 import type * as vscode from "vscode";
@@ -12,7 +13,7 @@ import { identity, modelLabel, type Model, type ModuleAccess } from "./moduleAcc
 import { graphBriefing, graphResult, readGraphBriefing, type GraphSource, type GraphView } from "./graphBriefing";
 import { configureRemote, forgetRemote, queryRemote } from "./remoteModel";
 import { focusAt, type SummaryPlan } from "@tracer/core/engine";
-import { batches, decodeModel, overviewBatch, prompt, rowRepair, screenPlan, summaryAttempt, SummaryError, type Batch, type ReplyIssue } from "./summary";
+import { batches, decodeModel, overviewBatch, prompt, rowRepair, screenPlan, summaryAttempt, SummaryError, type Batch, type ReplyIssue, type Restriction } from "./summary";
 import { guideMessage, type GuideProblem } from "./modelFormat";
 import { checkProject } from "./project";
 import { functionKey, type ReadingRun, type ReadingTasks } from "./readingTasks";
@@ -37,7 +38,7 @@ export type Saved = {
 };
 type ModelJob = { classKey?: string; architecture?: ArchitectureRun; background?: ReadingRun; validateSources?: (afterReply?: boolean) => Promise<boolean>;
   token: vscode.CancellationTokenSource; direct?: boolean; correcting?: boolean; automatic?: "hover" | "auto"; dependency?: ContextBundle };
-type Job = ModelJob & { approved?: Model; combined?: Batch; continuous?: boolean; context: Context; allPages: boolean; nodeId?: string };
+type Job = ModelJob & { requestFailed?: boolean; approved?: Model; combined?: Batch; continuous?: boolean; context: Context; allPages: boolean; nodeId?: string };
 const isTransfer = (action: AiAction) => ["copy", "copyFailed", "paste", "file"].includes(action);
 const viewKey = (s: ReadingSnapshot) => JSON.stringify([s.viewKey, s.documentVersion, s.language]);
 const wholeKey = (s: ReadingSnapshot) => JSON.stringify([functionKey(s), s.documentVersion, s.language, "whole"]);
@@ -52,7 +53,8 @@ const rowsSchema = z.object({ fingerprint: z.string(), items: z.array(aiItem).mi
 const outlineSchema = z.object({ fingerprint: z.string(), outline: aiOutline });
 const classSchema = z.object({ model: z.string().max(200), rows: z.array(aiItem).min(1).max(1650) });
 const errors = {
-  architecture: ["架构图或业务流程图格式不完整、来源无效，请重新生成。", "Invalid architecture, flow or source references. Please regenerate."],
+  flowChanged: ["入口已变化或无法唯一定位，请重新识别主流程目录。", "Entry changed or ambiguous. Identify the main flows again."],
+  architecture: ["当前图表未通过校验，请只重试这一项。", "Retry the affected diagram."],
   noSources: ["未找到可分析的已保存源码，请检查项目与排除规则。", "No eligible saved sources. Check project exclusions."],
   cache: ["无法读写本地缓存，请检查缓存目录和权限。", "Cannot access local results. Check the cache folder and permissions."],
   emptyOutline: ["当前函数没有可归纳的语句。", "This function has no statements to summarize."],
@@ -74,6 +76,12 @@ const errors = {
   mismatch: ["任务编号不匹配，请保留最新任务的 taskId，并回到原函数和分段。", "Task ID mismatch. Preserve the latest taskId and use the original section."],
   transfer: ["无法读写剪贴板或本地 JSON 文件。文件上限为 512 KiB。", "Cannot access clipboard or local JSON file (512 KiB maximum)."],
 } as const;
+const restrictions: Record<Restriction, [string, string]> = {
+  control: ["不可见控制字符", "control characters"],
+  link: ["链接或命令", "link or command"],
+  sensitive: ["路径、地址或凭据", "path, address or credential"],
+  markup: ["疑似 HTML 标签", "possible HTML tag"],
+};
 const replyIssues: Record<ReplyIssue, [string, string]> = {
   outline: ["AI 返回的概要图不完整，或节点、连线和源码编号无效。请重新归纳。", "Invalid AI overview. Check the graph and source references or try again."],
   blank: ["模型没有返回文本。", "The model returned no text."],
@@ -83,18 +91,21 @@ const replyIssues: Record<ReplyIssue, [string, string]> = {
   target: ["摘要编号缺失、重复或与请求不符。", "Missing, duplicate or mismatched target IDs."],
   field: ["模型返回的摘要字段为空或格式错误。", "Empty or invalid summary fields."],
   length: ["摘要超长，简述限 48 字，详情限 320 字。", "Summary too long. Maximum 48 characters for a brief and 320 for details."],
-  restricted: ["摘要含标签、链接或其他受限内容，已忽略。", "Skipped a summary with markup, links or other restricted text."],
+  restricted: ["模型返回的这条摘要含受限内容，已跳过。可重试该项。", "This model reply contained restricted text. The summary was skipped and can be retried."],
   omitted: ["模型遗漏了部分目标。", "The model skipped requested targets."],
   guide: ["未采用函数说明，内容无效或仅提供了局部代码。", "Function guide omitted due to invalid fields or partial context."],
 };
-function failure(error: unknown, en: boolean) {
-  if (error instanceof SummaryError && error.issue) return replyIssues[error.issue][en ? 1 : 0];
+function modelError(error: unknown) {
+  if (error instanceof SummaryError) return error;
   const code = (error as { code?: string } | undefined)?.code;
-  const reason = error instanceof SummaryError ? error.reason :
-    code === "NotFound" ? "missing" : code === "NoPermissions" ? "denied" :
-    code === "ETIMEDOUT" || code === "Timeout" || /timed?\s*out|\b(?:408|504)\b/i.test(String(error)) ? "serviceTimeout" :
-    code === "Blocked" || /quota|rate.?limit|429/i.test(String(error)) ? "blocked" : "network";
-  return errors[reason][en ? 1 : 0];
+  return new SummaryError(code === "NotFound" ? "missing" :
+    code === "NoPermissions" || code === "Canceled" || /\b(?:401|403|cancelled|canceled)\b/i.test(String(error)) ? "denied" :
+    code === "Blocked" || /quota|rate.?limit|429/i.test(String(error)) ? "blocked" :
+    code === "ETIMEDOUT" || code === "Timeout" || /timed?\s*out|\b(?:408|504)\b/i.test(String(error)) ? "serviceTimeout" : "network");
+}
+function failure(error: unknown, en: boolean) {
+  const { reason, issue } = modelError(error);
+  return (issue ? replyIssues[issue] : errors[reason])[en ? 1 : 0];
 }
 
 /** Hover/prewarm grants expire with the panel. Navigation grants are explicitly
@@ -123,6 +134,8 @@ export class CopilotSummaries {
   private hovering?: string;
   private pendingAuto?: string;
   private observed?: ReadingRun;
+  private filePlan?: GuidePlan;
+  private fileNotes = new Map<string, AiItem>();
 
   constructor(private readonly api: Api, private readonly session: ReadingSession, private readonly send: (event: HostEvent) => void,
     private readonly tasks: ReadingTasks, private readonly services?: Services) {}
@@ -211,14 +224,15 @@ export class CopilotSummaries {
   private base(s: ReadingSnapshot): ReadingAi {
     const owner = this.owner();
     const model = owner && this.grants.get(owner.root);
-    const available = owner && this.session.summaryContext();
+    const available = owner && (this.session.summaryContext() || (s.fileGuide && !s.macros?.invalid));
+    const total = s.fileGuide ? guideScope(s).length : 0;
     return {
       mode: this.mode, skipConfirmation: this.skipConfirmation, phase: available ? "idle" : "unavailable",
       enhanced: !!this.services,
       architecture: this.services?.architecture?.displayState,
       message: available || !s.diagram ? undefined : s.language === "en" ? "Select a supported function in a trusted local project." :
         "请在受信任的本地项目中选择支持的函数。",
-      items: [], visible: true, total: 0, pending: 0, failed: 0, batch: 0, batches: 0,
+      items: [], visible: true, total, pending: total, failed: 0, batch: 0, batches: 0,
       authorized: !!model, model: model && modelLabel(model),
     };
   }
@@ -292,6 +306,8 @@ export class CopilotSummaries {
   detach() {
     this.interrupt();
     this.observed = this.observedClass = undefined;
+    this.filePlan = undefined;
+    this.fileNotes = new Map();
     this.graphs = {};
     this.loading = this.loadingClass = undefined;
     this.restored = undefined;
@@ -325,13 +341,17 @@ export class CopilotSummaries {
   attach(s: ReadingSnapshot) {
     this.detach();
     this.tasks.observer = run => run.kind === "calls" || run.kind === "map" ? this.graphUpdate(run.kind, run) :
-      run.resource ? this.classUpdate(run) : this.functionUpdate(run);
+      run.kind === "guide" ? this.guideUpdate(run) : run.resource ? this.classUpdate(run) : this.functionUpdate(run);
     const generation = this.generation;
     const owner = this.owner();
     this.services?.architecture?.attach(owner?.doc, s.language ?? "zh-CN", () => {
       if (this.ai && this.session.acceptsPanel(s)) this.emit(this.ai);
     });
     this.ai = this.base(s);
+    if (s.fileGuide && owner && !s.macros?.invalid) {
+      this.loading = this.restoreGuide(owner, s);
+      return this.present(this.ai);
+    }
     const key = this.currentKey(s);
     const saved = this.saved.get(key);
     const model = owner && this.grants.get(owner.root);
@@ -365,6 +385,96 @@ export class CopilotSummaries {
       }).catch(() => { if (this.generation === generation) this.saved.delete(key); });
     } else if (saved) this.saved.delete(key);
     return this.present(this.ai);
+  }
+
+  private async restoreGuide(owner: Owner, s: ReadingSnapshot) {
+    const plan = this.filePlan = guidePlan(s);
+    this.observed = this.tasks.findGraph(owner.root, plan.key);
+    if (this.observed) { this.guideUpdate(this.observed); return; }
+    try {
+      const data = await this.services?.cache?.read(owner.root, plan.key);
+      if (!data || this.filePlan !== plan) return;
+      await this.permitted(owner, true);
+      const restored = readNotes(plan, data);
+      if (!restored || this.filePlan !== plan || this.observed || !this.session.accepts(s)) return;
+      this.fileNotes = restored.notes;
+      this.showNotes(s, restored.model, true);
+    } catch { if (this.filePlan === plan) this.cacheError(s.language === "en"); }
+  }
+
+  private showNotes(s: ReadingSnapshot, model?: string, local = false, message?: string) {
+    const rows = guideScope(s);
+    const fileNotes = rows.flatMap(row => this.fileNotes.get(row.nodeId) ?? []);
+    const pending = rows.length - fileNotes.length;
+    this.emit({ ...this.base(s), model, localResult: local, fileNotes, pending, total: rows.length,
+      phase: message ? "error" : !pending ? "done" : "idle", message });
+  }
+
+  private guideUpdate(run: ReadingRun) {
+    const s = this.session.status().snapshot;
+    const work = run.guideWork;
+    if (!work || !s?.fileGuide || !this.ai || this.filePlan?.key !== run.resource ||
+        this.owner()?.root !== run.root || !this.session.accepts(s)) return;
+    this.observed = this.tasks.live(run) ? run : undefined;
+    this.fileNotes = work.notes;
+    this.showNotes(s, work.model, false, run.error);
+  }
+
+  private startGuide(owner: Owner, s: ReadingSnapshot, refresh: boolean, revision?: string) {
+    const plan = this.filePlan;
+    const root = owner.root;
+    if (!plan || !this.ai || s.macros?.invalid) return;
+    const scope = guideScope(s);
+    if (!refresh && scope.every(row => this.fileNotes.has(row.nodeId))) return;
+    const current = this.tasks.findGraph(root, plan.key);
+    // A later visit to another type can join the same authorized automatic job.
+    // Never extend a manual preview with data the user did not review.
+    if (current && (!revision || revision !== current.autoRevision || !current.guideWork)) return;
+    if (revision && !this.services?.modules?.claim(revision, plan.key + "/" + (s.fileGuide?.typeId ?? "file"))) return;
+    const work: GuideWork = current?.guideWork ?? { notes: new Map(this.fileNotes), model: this.ai.model,
+      batches: [], scheduled: new Set() };
+    scheduleGuide(plan, work, scope, refresh);
+    if (current || !work.batches.length) return;
+    const en = s.language === "en";
+    this.tasks.start({ root, uri: owner.doc.uri, snapshot: { ...s, project: undefined, ai: undefined },
+      kind: "guide", guideWork: work, resource: plan.key, fingerprint: plan.key, whole: false, autoRevision: revision },
+    async run => {
+      const job: ModelJob = { token: run.token, background: run };
+      await this.permitted(owner, false, run);
+      const model = await this.select(owner, job, false, en, true);
+      if (!model || model === "copy" || !this.live(job)) return;
+      if (!revision && !this.skipConfirmation) {
+        const approve = en ? "Approve and analyze" : "同意并分析";
+        const detail = [root, modelLabel(model), "remote" in model ? model.endpoint :
+          "local" in model ? localAddress(model) : model.id,
+          (en ? "Batches of declarations and call names. May use quota. Requests: " :
+            "仅发送当前范围的声明和调用名，可能消耗额度。请求次数 ") + work.batches.length,
+          ...work.batches.map(batch => batch.input)].join("\n");
+        if (await this.api.window.showWarningMessage(en ? "Explain this selection?" : "为这些条目生成职责说明？",
+          { modal: true, detail }, approve) !== approve) return;
+      } else if (!revision) job.direct = true;
+      if (!this.live(job)) return;
+      this.authorizeModel(job, owner, model);
+      const pending = new Map(work.notes);
+      for (const [i, batch] of work.batches.entries()) {
+        this.tasks.update(run, { batch: i + 1, batches: work.batches.length });
+        const reply = await this.query(job, owner, model, batch, en);
+        if (!this.live(job)) return;
+        for (const note of guideReply(s, batch, reply)) pending.set(note.nodeId, note);
+        // A failed refresh leaves every previous note intact. A fill saves each completed batch.
+        if (refresh && i + 1 < work.batches.length) continue;
+        work.notes = new Map(pending);
+        work.model = modelLabel(model);
+        this.guideUpdate(run);
+        if (this.services?.cache) {
+          try {
+            await this.services.cache.write(root, plan.key, { model: work.model, rows: [...work.notes.values()] });
+            run.saved = true;
+          } catch { run.saved = false; this.cacheError(en); }
+        }
+        if (!this.live(job)) return;
+      }
+    }, error => failure(error, en));
   }
 
   private cacheError(en: boolean) {
@@ -514,8 +624,22 @@ export class CopilotSummaries {
     if (view === "architecture") {
       if (!architecture?.target || architecture.target.root !== root) return;
       const state = architecture.displayState;
-      if (visit && (state.report || state.phase !== "idle" || !revision || !access?.claim(revision, view + s.language))) return;
-      architecture.start(s.language ?? "zh-CN", run => this.runArchitecture(architecture, run), error => failure(error, en), revision);
+      if (action !== "refreshAnalysis" && state.report?.catalog && state.report.hasArchitecture !== false &&
+          state.report.diagrams.length > 1) {
+        const catalog = state.report.catalog;
+        const all = architecture.fillOnVisit;
+        const pending = all ? catalog.items.some(i => !i.detail || i.detail.linksPending) :
+          architecture.retryLimit > 0 && catalog.items.some(i => i.detail?.linksPending);
+        if (visit && revision && pending && state.phase === "idle" &&
+            access?.claim(revision, (all ? "catalog/" : "links/") + catalog.key)) {
+          architecture.start(s.language ?? "zh-CN", run => this.runArchitecture(architecture, run),
+            error => failure(error, en), revision, true, { kind: all ? "batch" : "links" });
+        }
+        return;
+      }
+      if (visit && (state.phase !== "idle" || !revision || !access?.claim(revision, view + s.language))) return;
+      architecture.start(s.language ?? "zh-CN", run => this.runArchitecture(architecture, run),
+        error => failure(error, en), revision, false, undefined, action === "refreshAnalysis" ? "all" : "fill");
       return;
     }
     if (!owner || (visit && owner.doc.isDirty)) return;
@@ -597,6 +721,10 @@ export class CopilotSummaries {
     }
     await this.loading;
     if (!valid() || !this.ai || this.ai.waiting || (visit && owner.doc.isDirty)) return;
+    if (s.fileGuide) {
+      this.startGuide(owner, s, action === "refreshAnalysis", revision);
+      return;
+    }
     if (this.observed) {
       // Enabling automatic analysis while a manual preview is being processed
       // must not silently consume the only visit for this function.
@@ -637,7 +765,7 @@ export class CopilotSummaries {
       return true;
     }
     if (module || generation !== undefined) return false;
-    if (!this.session.position && !["architecture", "architectureCancel", "architectureSetup", "architectureDoc", "architectureSource",
+    if (!this.session.position && !["architecture", "architectureMain", "architectureBusiness", "architectureFill", "architectureFlow", "architectureVisit", "architectureDrill", "architectureBatch", "architectureRefresh", "architectureCancel", "architectureSetup", "architectureDoc", "architectureSource",
       "cacheSettings", "cancel"].includes(action)) return false;
     const owner = this.owner();
     const architecture = this.services?.architecture;
@@ -658,7 +786,7 @@ export class CopilotSummaries {
     }
     if (action === "architectureDoc" || action === "architectureSource") {
       const target = architecture?.target;
-      if (!target || !architecture.displayState.report || classKey || !!nodeId !== (action === "architectureSource")) return false;
+      if (!target || !architecture.displayState.report || classKey || (action === "architectureSource" ? !nodeId : !!nodeId && !architecture.displayState.report.catalog?.items.some(i => i.id === nodeId && i.detail))) return false;
       const live = () => this.session.acceptsPanel(snapshot) && architecture.target?.root === target.root;
       void architecture.open(target, snapshot.language ?? "zh-CN", nodeId, live).catch(() => {
         if (live()) architecture.fail(nodeId ? en ? "Source changed or excluded. Save and regenerate." :
@@ -666,16 +794,36 @@ export class CopilotSummaries {
       });
       return true;
     }
-    if (action === "architecture" || action === "architectureCancel") {
+    if (action === "architectureFlow" || action === "architectureDrill" || action === "architectureBatch" || action === "architectureRefresh" || action === "architectureVisit") {
+      if (!architecture?.target || classKey !== undefined) return false;
+      const root = architecture.target.root;
+      const access = this.services?.modules;
+      const drill = action === "architectureDrill" || (action === "architectureRefresh" && nodeId &&
+        !architecture.displayState.report?.catalog?.items.some(i => i.id === nodeId));
+      const revision = !drill && this.mode !== "off" ? access?.get(root)?.revision : undefined;
+      if (action === "architectureVisit") {
+        if (nodeId && architecture.prioritize(nodeId)) return true;
+        const state = architecture.displayState;
+        const item = state.report?.catalog?.items.find(i => i.id === nodeId);
+        if (!item || item.detail || !revision || state.phase !== "idle" || !access?.claim(revision, "flow/" + nodeId)) return false;
+      }
+      return architecture.start(snapshot.language ?? "zh-CN", run => this.runArchitecture(architecture, run),
+        error => failure(error, en), revision, true, {
+          kind: action === "architectureRefresh" ? "redo" : action === "architectureBatch" ? "batch" : action === "architectureDrill" ? "step" : "flow", id: nodeId,
+        });
+    }
+    if (action === "architecture" || action === "architectureMain" || action === "architectureBusiness" ||
+        action === "architectureFill" || action === "architectureCancel") {
       if (!architecture?.target || nodeId !== undefined || classKey !== undefined) return false;
       if (action === "architectureCancel") return architecture.cancel();
       return architecture.start(snapshot.language ?? "zh-CN", run => this.runArchitecture(architecture, run),
-        error => failure(error, en));
+        error => failure(error, en), undefined, action === "architectureMain", undefined,
+        action === "architectureBusiness" ? "business" : action === "architectureFill" ? "fill" : undefined);
     }
     if (action === "cache" && owner && this.services?.cache && !confirmed) {
       const label = en ? "Clear project results" : "清空本地结果";
       const detail = owner.root + "\n" + (en ? "Deletes saved AI summaries, class notes, diagrams and the Markdown report in the current cache folder." :
-        "将删除当前缓存目录内本项目的 AI 摘要、归纳、架构图、业务流程图和 Markdown 报告。");
+        "将删除当前缓存目录内本项目的 AI 摘要、归纳、架构图、全局主流程、业务流程图和 Markdown 报告。");
       void this.api.window.showWarningMessage(en ? "Clear local AI results?" : "清空本项目保存的 AI 结果？",
         { modal: true, detail }, label).then(answer => {
           if (answer === label && this.owner()?.root === owner.root) this.dispatch(request, true);
@@ -708,6 +856,7 @@ export class CopilotSummaries {
         this.tasks.cancelRoot(owner.root, action === "clear" ? functionKey(snapshot) : undefined);
       this.interrupt();
       if (action !== "cancel") this.extras = {};
+      if (action === "cache" || action === "revoke") this.fileNotes = new Map();
       if (action === "cache") { this.classGuide = this.classNotice = undefined; this.graphs = {}; }
       if (action === "revoke") {
         if (owner) {
@@ -751,7 +900,7 @@ export class CopilotSummaries {
       return true;
     }
     const context = this.session.summaryContext() ?? (action === "classes" || !snapshot.diagram && !snapshot.macros?.active &&
-      ["context", "forgetRemote", "automation", "remote"].includes(action) ? {
+      ["context", "forgetRemote", "automation", "remote", "confirmation"].includes(action) ? {
         snapshot, uri: owner.doc.uri.toString(),
         entry: undefined, functionPlan: undefined, functionEntry: undefined, control: [],
         plan: () => ({ complete: false, signature: "Type declaration", targets: [] }),
@@ -837,7 +986,10 @@ export class CopilotSummaries {
         catch (error) { run.error = failure(error, en); }
       }
       await this.run(next, owner, job, previous);
-      if (continuous && (run.refreshFailed || run.result?.state.phase === "error")) return;
+      // The outline uses the approved source projection, never the model's
+      // summaries. A bad row or function guide must not suppress it. Stop on
+      // transport, permission and provider errors as before.
+      if (continuous && job.requestFailed) return;
       if (job.combined && job.approved && this.live(job)) {
         job.correcting = false;
         if (run.result) run.checkpoint = run.result;
@@ -1183,9 +1335,10 @@ export class CopilotSummaries {
       const revision = job.background?.autoRevision ?? job.architecture?.autoRevision;
       if (revision && !this.services?.modules?.allows(owner.root, revision, model)) throw new SummaryError("denied");
       const authorized = job.background ? job.background.modelKey === identity(model) : job.architecture || this.grants.get(owner.root) === model;
-      if (!this.live(job) || !authorized || (job.direct && !this.skipConfirmation)) throw new SummaryError("denied");
+      if (token.isCancellationRequested || !this.live(job) || !authorized || (job.direct && !this.skipConfirmation)) throw new SummaryError("denied");
     };
-    const input = prompt(batch, en);
+    const input = (job.architecture && batch.retryHint ?
+      "Previous reply failed validation (" + batch.retryHint + "). Correct it. Keep text short and return complete JSON.\n" : "") + prompt(batch, en);
     // Undefined keeps the provider's usual limit. Zero explicitly disables our deadline.
     const request = job.architecture ?? job.background;
     const timeoutMs = request ? request.timeoutMinutes * 60_000 : undefined;
@@ -1210,7 +1363,7 @@ export class CopilotSummaries {
       const response = await model.sendRequest([message], {}, token);
       let buffer = "";
       for await (const chunk of response.text) {
-        if (!this.live(job)) throw new SummaryError("denied");
+        if (token.isCancellationRequested || !this.live(job)) throw new SummaryError("denied");
         if (buffer.length + chunk.length > 32768) throw new SummaryError("invalid", "large");
         buffer += chunk;
       }
@@ -1495,24 +1648,58 @@ export class CopilotSummaries {
     const model = await this.select(owner, job, false, en, true);
     if (!model || model === "copy" || !this.live(job)) return;
     const budget = "maxInputTokens" in model ? Math.min(36000, Math.max(1000, (model.maxInputTokens - 700) * 2)) : undefined;
+    let approval: PromiseLike<boolean> | undefined;
     await architecture.generate(run,
       async (task, valid, generating) => {
         const approve = en ? "Approve and generate" : "同意并生成";
+        const count = run.queue?.length ?? run.sections.length;
+        const deep = task.batch.analysis === "flowStep";
+        const mayRepair = run.queue && run.retryLimit && (count > 1 || task.batch.analysis !== "flowLinks");
+        const maximum = count * (1 + run.retryLimit) * (mayRepair ? 2 : 1);
         const detail = [owner.root, modelLabel(model), "remote" in model ? model.endpoint :
           "local" in model ? localAddress(model) : model.id,
-          en ? "One request using structural data from saved files. May leave this device and use quota." :
-            "请求 1 次，基于磁盘上已保存的代码。以下结构信息可能离开本机并消耗额度。",
-          en ? "Includes module and file stems, symbol names, inferred calls and imports. No function bodies." :
+          en ? "Up to " + maximum + " requests. Data may leave this device and use quota." :
+            "最多请求 " + maximum + " 次。内容可能离开本机并消耗额度。",
+          run.retryLimit ? en ? "Up to " + run.retryLimit + " retries per failed stage. Successful stages are skipped." :
+            "每个失败阶段最多自动重试 " + run.retryLimit + " 次，已成功的阶段不重复发送。" : "",
+          mayRepair ? en ? "Link repair uses only step numbers, titles and conditions." :
+            "连线异常会自动补齐，只发送步骤编号、标题和条件。" : "",
+          count > 1 ? en ? "First request shown below." : "以下展示第一条请求。" : "",
+          deep ? en ? "Includes the following saved function excerpts." : "包含以下已保存的函数片段。" : task.batch.analysis === "flowLinks" && count === 1 ?
+            en ? "No source excerpts or symbol table." : "不附函数片段或项目符号表。" : en ? "Includes module and file stems, symbol names, inferred calls and imports. No function bodies." :
             "包含模块名、文件主名、符号名及推断的调用和依赖关系，不含函数体。",
           (en ? "Files represented / indexed: " : "提供线索的文件 / 已索引文件 ") + task.meta.sampled + "/" + task.meta.files,
           task.meta.partial ? en ? "Partial evidence" : "仅覆盖部分结构线索" : "", task.batch.input].filter(Boolean).join("\n");
-        if (!run.autoRevision && await this.api.window.showWarningMessage(en ? "Generate project architecture and main business flows?" :
-          "生成全局架构图和主要业务流程图？", { modal: true, detail }, approve) !== approve || !this.live(job)) return;
-        job.validateSources = valid;
+        const question = task.batch.analysis === "flowLinks" && count === 1 ?
+          en ? "Repair only the flow links using the saved step titles and conditions?" : "只发送已保存的步骤标题、条件与编号，补齐流程连线？"
+          : deep ? en ? "Analyze this step using the following function excerpts?" : "发送以下函数片段，深入分析选中步骤？"
+          : run.refresh && count === 1 ? en ? "Regenerate this flow and replace its substeps on success?" : "重新生成这条流程，成功后替换原图和子步骤？"
+          : run.refresh ? en ? "Regenerate every main flow? This replaces each successful flow and resets its substeps." :
+            "重新生成所有主流程？每条成功后替换旧图和对应子步骤，失败的保留原内容。"
+          : run.queue ? en ? "Generate the selected main flows?" : "为选中的主流程生成时序图、流程图和详细步骤？"
+          : count > 1 ? en ? "Analyze and save project sections separately?" : "分项生成并分别保存？"
+          : task.batch.analysis === "mainFlow" ? en ? "Identify the main flow directory?" : "只识别主流程目录？"
+          : task.batch.analysis === "business" ? en ? "Generate business flows?" : "只生成业务流程图？"
+          : en ? "Generate the architecture diagram?" : "只生成架构图？";
+        if (!run.autoRevision) {
+          approval ??= this.api.window.showWarningMessage(question, { modal: true, detail }, approve).then(choice => choice === approve);
+          if (!await approval) return;
+        }
+        if (!this.live(job)) return;
         if (!("remote" in model) && !("local" in model)) run.model = model;
         if (this.ai && !this.grants.has(owner.root)) this.grants.set(owner.root, model);
         generating();
-        return { model: modelLabel(model), reply: await this.query(job, owner, model, task.batch, en) };
+        const token = new this.api.CancellationTokenSource();
+        const cancel = run.token.token.onCancellationRequested(() => token.cancel());
+        try {
+          return { model: modelLabel(model), reply: await this.query({ ...job, token, validateSources: valid }, owner, model, task.batch, en) };
+        } catch (error) {
+          throw modelError(error);
+        } finally {
+          cancel.dispose();
+          token.cancel();
+          token.dispose();
+        }
       }, budget);
   }
 
@@ -1545,7 +1732,8 @@ export class CopilotSummaries {
       if (!remote || !this.live(job)) return;
       this.revoke(owner.root);
       this.grants.set(owner.root, remote);
-      this.emit({ ...this.base(s), message: en ? "Remote model selected. No code sent." : "已选择远程模型，尚未发送代码。" });
+      this.emit({ ...this.base(s), ...s.fileGuide && { fileNotes: previousState.fileNotes, pending: previousState.pending,
+        phase: previousState.phase }, message: en ? "Remote model selected. No code sent." : "已选择远程模型，尚未发送代码。" });
       return;
     }
     if (action === "outline" || action === "context") return this.explain(action, owner, job, previousState, en);
@@ -1626,9 +1814,12 @@ export class CopilotSummaries {
       items = mergeItems(items, updates.map(item => ({ ...item, origin: modelLabel(model) })));
       completed++;
     };
-    const describeRows = (issue: ReplyIssue, index?: number) => {
+    const describeRows = (issue: ReplyIssue, index?: number, restriction?: Restriction) => {
       const line = index === undefined ? undefined : plan.targets[index]?.line;
-      return (line ? "L" + line + " · " : "") + replyIssues[issue][en ? 1 : 0];
+      const prefix = line ? "L" + line + " · " : "";
+      if (restriction) return prefix + (en ? "Skipped model summary (" + restrictions[restriction][1] + ")." :
+        "模型摘要含受限内容（" + restrictions[restriction][0] + "），已跳过。");
+      return prefix + replyIssues[issue][en ? 1 : 0];
     };
     // Budget is per user action, not per batch. Retain validated rows before
     // a correction so a cancellation cannot lose or overwrite those rows.
@@ -1653,7 +1844,7 @@ export class CopilotSummaries {
             break;
           }
           rowIssue = decoded.issue ?? "omitted";
-          message = describeRows(rowIssue, decoded.failed[0]);
+          message = describeRows(rowIssue, decoded.failed[0], decoded.restriction);
           if (rowCorrection || !repair || !this.autoRepair) {
             stop = !decoded.items.length;
             break;
@@ -1668,6 +1859,7 @@ export class CopilotSummaries {
         } catch (error) {
           if (!this.live(job)) return;
           if (error instanceof SummaryError && error.reason === "unsafe") throw error;
+          job.requestFailed = !(error instanceof SummaryError && error.reason === "invalid");
           message = failure(error, en);
           for (const n of batch.indices) { processed.add(n); errors.add(n); }
           stop = true;
@@ -1719,6 +1911,7 @@ export class CopilotSummaries {
         } catch (error) {
           if (!this.live(job)) return;
           if (error instanceof SummaryError && error.reason === "unsafe") throw error;
+          job.requestFailed = !(error instanceof SummaryError && error.reason === "invalid");
           await this.finishSummary(run, { ...meta(), state: checkpoint(failure(error, en) + " ") });
           return;
         }

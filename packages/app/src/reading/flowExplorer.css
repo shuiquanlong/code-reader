@@ -1,0 +1,118 @@
+.tier {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; line-height: 1.5;
+  font-size: 12px; color: var(--text); overflow-wrap: anywhere; container-type: inline-size;
+}
+.tier[data-wide="true"] { position: fixed; inset: 0; background: var(--bg); z-index: 30; }
+.tier-list, .tier-steps { min-height: 0; overflow: auto; scrollbar-width: thin; padding: 12px; }
+.tier-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tier .tier-line > strong { font-size: 13px; }
+.tier-line > span, .tier-meta, .tier-hint, .tier-foot { color: var(--muted); }
+.tier-line > span, .tier-meta { font-variant-numeric: tabular-nums; }
+.tier-spacer { flex: 1 0 0; }
+.reader .tier button:not(.reader-project-canvas *) { font: inherit; color: var(--reader-blue); border-radius: 4px; }
+.reader .tier-line button, .reader .tier-detail > button {
+  display: inline-flex; justify-content: center; align-items: center; gap: 4px; padding: 3px 5px;
+}
+.reader .tier-line button:hover:not(:disabled), .reader .tier-detail > button:hover { background: var(--hover); }
+.reader .tier .tier-primary { background: var(--reader-tint); font-weight: 600; padding: 4px 9px; }
+.reader .tier button:disabled { opacity: .58; }
+.tier .codicon { font-size: 14px; }
+.tier .icon-btn { width: 24px; height: 24px; }
+.tier-hint { margin: 7px 0 10px; }
+.tier-summary label {
+  display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border);
+  padding: 3px 6px; border-radius: 4px; color: var(--muted); background: var(--surface);
+}
+.tier-summary label:focus-within { border-color: var(--reader-blue); }
+.tier-summary input { font: inherit; color: var(--text); background: transparent; width: 116px; border: 0; outline: none; }
+.tier-entry {
+  margin-top: 10px; padding: 10px 12px 8px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--surface); --status: var(--muted);
+}
+.tier-entry[data-ready="true"] { --status: var(--reader-path); }
+.tier-entry[data-failed="true"] { --status: var(--cat-warning-text); }
+.tier-entry[data-live="true"], .tier-entry:hover { --status: var(--reader-blue); border-color: color-mix(in srgb,var(--reader-blue) 60%, var(--border)); }
+.reader .tier-entry-title { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; width: 100%; text-align: left; }
+.tier-entry-title strong { color: var(--text); font-size: 13px; }
+.tier-entry-title b, .tier-detail .tier-line b, .tier-msg b {
+  color: var(--reader-blue); background: var(--reader-tint); padding: 1px 4px; border-radius: 4px; font: 600 11px/16px var(--mono, monospace);
+}
+.tier-entry-title span { display: inline-flex; align-items: center; gap: 4px; color: var(--status); }
+.tier-entry p { margin: 6px 0; }
+.tier-entry code { max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.tier-head { padding: 6px 12px; overflow-y: auto; flex: none; max-height: 40%; }
+.tier-head .tier-line { gap: 3px; }
+.reader-architecture .tier select { margin: 0; min-width: 0; flex: 1; text-overflow: ellipsis; }
+.tier .tier-back, .tier .tier-modes { margin-top: 5px; }
+.reader .tier-modes button { color: var(--muted); }
+.reader .tier-modes button[aria-pressed="true"] { background: var(--reader-tint); color: var(--reader-blue); font-weight: 600; padding-inline: 10px; }
+.tier-caption { margin: 4px 0; }
+.tier-tools { flex: none; border-block: 1px solid var(--border); padding: 3px 9px; gap: 2px; background: var(--surface); }
+.tier-tools .tier-spacer { min-width: 2px; }
+.tier-foot { border-top: 1px solid var(--border); text-align: center; padding: 5px; }
+.tier-detail {
+  padding: 10px 12px; background: var(--surface); border-top: 1px solid var(--border); max-height: 37%; overflow: auto; scrollbar-width: thin;
+}
+.tier-detail > code { display: block; margin-top: 6px; color: var(--reader-blue); }
+.tier-detail p { margin: 5px 0; }
+.tier-detail .tier-meta { margin-bottom: 5px; }
+.tier-detail > .tier-line:last-child { gap: 4px; }
+.reader .tier-detail button[data-action] { background: var(--reader-tint); }
+.tier-steps .tier-detail { border: 1px solid var(--border); border-radius: 7px; margin-bottom: 10px; max-height: none; }
+.tier-scroll {
+  overflow: auto; min-height: 64px; flex: 1; cursor: grab; overscroll-behavior: contain; scrollbar-width: thin;
+  background: radial-gradient(var(--border) .55px, transparent .7px) 0 0/16px 16px;
+}
+.tier-scroll:active { cursor: grabbing; }
+.tier-sequence { padding: 0 12px 22px; margin: 0 auto; box-sizing: content-box; user-select: none; }
+.tier-actors { position: sticky; top: 0; display: flex; z-index: 2; background: var(--bg); padding-block: 12px 5px; }
+.tier-sequence [data-tone="0"] { --actor: var(--reader-blue); }
+.tier-sequence [data-tone="1"] { --actor: var(--reader-path); }
+.tier-sequence [data-tone="2"] { --actor: var(--cat-layer-text); }
+.tier-sequence [data-tone="3"] { --actor: var(--cat-warning-text); }
+.reader .tier .tier-actors button {
+  flex: 1 1 0; min-width: 0; margin-inline: 6px; display: flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 8px 6px; border: 1px solid color-mix(in srgb,var(--actor) 48%, var(--border)); color: var(--actor);
+  background: color-mix(in srgb,var(--actor) 8%, var(--surface)); border-radius: 6px;
+}
+.reader .tier-actors button:is(:hover, [aria-pressed="true"]) { box-shadow: inset 0 0 0 1px var(--actor); }
+.tier-sequence[data-compact="true"] .tier-actors .codicon { display: none; }
+.reader .tier .tier-sequence[data-compact="true"] .tier-actors button { padding-inline: 1px; margin-inline: 2px; }
+.tier-sequence[data-compact="true"] .tier-msg code { font-size: 10px; }
+.tier-sequence[data-compact="true"] .tier-msg b { font-size: 10px; margin-right: 2px; padding-inline: 2px; }
+.tier-actors strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tier-lanes, .tier-row { position: relative; }
+.tier-lanes > span { position: absolute; inset-block: -5px -14px; border-left: 1px dashed color-mix(in srgb,var(--actor) 55%,var(--border)); }
+.tier-row { padding: 6px 0 8px; border-radius: 5px; }
+.tier-row[data-selected="true"] { background: color-mix(in srgb,var(--reader-blue) 7%,transparent); }
+.tier-row[data-muted="true"] { opacity: .36; }
+.tier-control {
+  position: relative; display: block; width: fit-content; max-width: 140px; text-align: center; transform: translateX(-50%);
+  border-radius: 3px; padding: 1px 6px; color: var(--cat-warning-text); font-size: 11px;
+  background: color-mix(in srgb,var(--cat-warning-text) 9%,var(--surface)); margin-bottom: 3px;
+}
+.reader .tier .tier-msg {
+  --arrow: var(--reader-blue); display: flex; flex-direction: column; align-items: center; gap: 2px; position: relative;
+  font-size: 12px; color: var(--text); text-align: center; padding: 4px 0 0; line-height: 1.4;
+}
+.reader .tier-msg[data-kind="async"] { --arrow: var(--cat-layer-text); }
+.reader .tier-msg[data-kind="return"] { --arrow: var(--reader-path); }
+.tier-msg span, .tier-msg code { background: var(--bg); max-width: calc(100% - 6px); padding-inline: 3px; border-radius: 3px; }
+.tier-msg span { font-weight: 600; }
+.tier-msg b { display: inline-block; margin-right: 4px; }
+.tier-msg code { color: var(--muted); font-size: 11px; }
+.reader .tier-msg:hover span, .tier-row[data-selected="true"] .tier-msg span { background: var(--reader-tint); color: var(--reader-blue); }
+.tier-msg i { display: block; width: 100%; margin-top: 5px; border-bottom: 1.5px solid var(--arrow); position: relative; }
+.tier-msg[data-kind="return"] i { border-bottom-style: dashed; }
+.tier-msg[data-back="true"] i { transform: scaleX(-1); }
+.tier-msg[data-local="true"] i { height: 14px; width: 38px; margin-left: 38px; border-top: 1.5px solid var(--arrow); border-left: 1.5px solid var(--arrow); transform: scaleX(-1); }
+.tier-msg i::after { content: ""; position: absolute; right: 0; bottom: -5px; border: 4.5px solid transparent; border-left: 8px solid var(--arrow); border-right: 0; }
+.tier-msg[data-kind="async"] i::after { width: 6px; height: 6px; border: solid var(--arrow); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.tier-msg:hover i, .tier-row[data-selected="true"] .tier-msg i { filter: drop-shadow(0 1px 0 var(--arrow)); }
+@container (width < 390px) {
+  .tier-list, .tier-steps, .tier-head { padding-inline: 7px; }
+  .tier .tier-tools { gap: 0; padding-inline: 4px; }
+  .tier .tier-tools button { padding-inline: 3px; }
+  .tier .tier-head button { padding-inline: 3px; }
+  .tier-detail { padding: 6px; }
+}

@@ -31,6 +31,8 @@ function call(server: Server, token: Token, message?: { id: string; prompt: stri
       res.on("error", fail);
       if (res.statusCode !== 200) {
         if (res.statusCode === 408 || res.statusCode === 504) reject(new SummaryError("serviceTimeout"));
+        else if (res.statusCode === 429) reject(new SummaryError("blocked"));
+        else if (res.statusCode === 401 || res.statusCode === 403) reject(new SummaryError("denied"));
         else fail();
         res.destroy();
         return;
@@ -94,9 +96,10 @@ export async function chooseLocal(api: Api, token: Token, en: boolean, direct = 
 export async function queryLocal(model: LocalModel, input: string, token: Token, timeoutMs = 120_000): Promise<string> {
   if (!validId(model.id)) throw new SummaryError("local");
   const result = await call(model, token, { id: model.id, prompt: input }, timeoutMs) as {
-    message?: { content?: unknown }; choices?: { message?: { content?: unknown } }[];
+    message?: { content?: unknown }; done_reason?: string; choices?: { message?: { content?: unknown }; finish_reason?: string }[];
   } | null;
   const text = model.service === "Ollama" ? result?.message?.content : result?.choices?.[0]?.message?.content;
+  if (result?.done_reason === "length" || result?.choices?.[0]?.finish_reason === "length") throw new SummaryError("invalid", "large");
   if (typeof text !== "string") throw new SummaryError("invalid", "blank");
   if (text.length > 32768) throw new SummaryError("invalid", "large");
   return text;

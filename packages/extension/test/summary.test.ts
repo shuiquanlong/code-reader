@@ -226,7 +226,25 @@ describe("Automatic model replies", () => {
     expect(result.items.map(i => i.detail)).toEqual([...details.slice(0, 4), undefined, undefined, "两个 步骤", details[7]]);
   });
 
-  it.each(["<script>bad</script>", "std::vector<script>", "std::vector<int><img src=x>", "command:foo",
+  it("accepts C++ integer casts, template calls and qualified identifiers without treating them as tags or URLs", () => {
+    const details = ["将结果 static_cast<unsigned>(value)", "value.get<unsigned int>()", "std::numeric_limits<unsigned long long>::max()",
+      "static_cast<signed char>(x)", "std::vector< long long >", "v.get<std::uint64_t>()", "Data::Unsigned", "File::read()"];
+    const result = read({ items: rows.map((row, i) => ({ ...row, detail: details[i] })) });
+    expect(result.failed).toEqual([]);
+    expect(result.items.map(item => item.detail)).toEqual(details);
+  });
+
+  it.each([["<img src=x>", "markup"], ["command:bad", "link"], ["private\u202e", "control"], ["/private/name", "sensitive"]])(
+    "reports the category without returning rejected content: case %#", (brief, restriction) => {
+      const values = rows.map((row, i) => i ? row : { ...row, brief });
+      const result = read({ items: values });
+      expect(result).toMatchObject({ failed: [0], issue: "restricted", restriction });
+      expect(JSON.stringify(result)).not.toContain(brief);
+    },
+  );
+
+  it.each(["<script>bad</script>", "std::vector<script>", "get<unsigned><script>x</script>", "value.get<unsigned onclick=bad>()",
+    "static_cast<unsigned>(x) command:unsafe", "value.get<unsigned>() https://example.invalid", "std::vector<int><img src=x>", "command:foo",
     "data:text/plain,foo", "file:/bad", "https://example.invalid", "bad\u202e", "字".repeat(321), ["bad"]])(
     "drops only the invalid row without echoing its content, case %#", detail => {
       const input = { items: rows.map((row, i) => i === 3 ? { ...row, detail } : row) };

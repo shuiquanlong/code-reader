@@ -6,10 +6,10 @@ import { paletteOf } from "../canvas/toFlow";
 import { Icon } from "../ui/Icon";
 import { caption, groupedInitializers, Labels } from "./labels";
 import { callSegments } from "./calls";
-import { SummaryExpand } from "./ReadingSummary";
+import { InlineSummary } from "./ReadingSummary";
 import { UsageButton } from "./ReadingUsage";
 import { DefinitionButton } from "./ProjectDefinition";
-import { NO_SUMMARIES, SUMMARY_HEIGHT, summaryHint, type NodeSummaries, type Summaries } from "./summary";
+import { NO_SUMMARIES, summaryHint, type NodeSummaries, type Summaries } from "./summary";
 
 export type ReaderNode = Node<{ node: DiagramNode; source?: NodeSourceSpan; pageIndex?: number }>;
 type Span = NodeSourceSpan["spans"][number];
@@ -56,6 +56,7 @@ const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, 
   const [icon, kind] = pageIndex !== undefined ? ["arrow-swap", t.boundary] as const : caption(node, spans.length, t);
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    if (summary) return;
     const container = list.current;
     const row = container?.querySelector<HTMLElement>("[data-current=true]");
     if (!container || !row) return;
@@ -63,7 +64,7 @@ const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, 
     const bottom = row.offsetTop + row.offsetHeight;
     if (row.offsetTop < container.scrollTop) container.scrollTop = row.offsetTop;
     else if (bottom > container.scrollTop + container.clientHeight) container.scrollTop = bottom - container.clientHeight;
-  }, [highlighted]);
+  }, [highlighted, summary]);
 
   function jump(target: EventTarget, span?: Span) {
     if (pageIndex !== undefined) return changePage?.(pageIndex);
@@ -96,11 +97,11 @@ const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, 
   const hint = summaryHint(card, definition);
   return (
     <div className={`reader-card cat-${color}`} data-focus={!!cursor} data-selected={selected} data-kind={node.kind}
-      data-walk={!!walk} data-page={pageIndex} data-node-id={node.id} data-summary={merged ? undefined : hint}>
+      data-walk={!!walk} data-page={pageIndex} data-node-id={node.id} data-annotated={summary ? true : undefined}>
       <Handles />
       <button className="reader-main nodrag nopan" type="button"
         disabled={pageIndex !== undefined ? !changePage : !reveal || !first}
-        aria-description={hint} data-summary={merged ? hint : undefined}
+        aria-description={hint} data-summary={hint}
         onClick={e => jump(e.target, highlighted ?? first)}>
         <span className="reader-caption" data-usage={usage ? true : undefined}>
           <Icon name={icon} />{kind}
@@ -112,33 +113,26 @@ const Card = memo(function Card({ node, source, cursor, selected, reveal, walk, 
       {usage && <UsageButton usage={usage} line={line} item={card} />}
       {pageIndex === undefined && !usage && source && <DefinitionButton source={source} />}
       {merged && source && (
-        <div className="reader-rows nowheel nodrag nopan" ref={list}>
+        <div className={summary ? "reader-rows nodrag nopan" : "reader-rows nowheel nodrag nopan"} ref={list}>
           {spans.map(span => {
             const item = summary?.rows.get(span.spanIndex);
             const rowHint = summaryHint(item);
             return (
-              <div key={span.spanIndex} className="reader-row" data-summary={rowHint}>
-                <button type="button" className="reader-code-row" disabled={!reveal} aria-current={span === active}
+              <div key={span.spanIndex} className="reader-row">
+                <button type="button" className="reader-code-row" disabled={!reveal} aria-current={span === active} data-summary={rowHint}
                   data-current={span === highlighted} data-walk={span === step} aria-description={rowHint}
                   onClick={e => jump(e.target, span)}>
                   <span>{span.line}</span>
                   <code><SourceText span={span} focus={cursor} source={source} /></code>
                 </button>
-                {item && <SummaryExpand item={item} />}
+                {item && <InlineSummary item={item} onReveal={reveal ? e => jump(e.target, span) : undefined} />}
               </div>
             );
           })}
         </div>
       )}
-      {card && (
-        <div className="reader-ai-cell nodrag nopan" style={{ height: SUMMARY_HEIGHT }} data-summary={merged ? hint : undefined}>
-          <button type="button" className="reader-ai-brief" aria-description={hint} disabled={!reveal || !first}
-            onClick={e => jump(e.target, highlighted ?? first)}>
-            <strong>AI</strong><span>{card.brief}</span>
-          </button>
-          <SummaryExpand item={card} />
-        </div>
-      )}
+      {card && <InlineSummary item={card} guide={node.kind === "start"}
+        onReveal={reveal && first ? e => jump(e.target, highlighted ?? first) : undefined} />}
     </div>
   );
 });

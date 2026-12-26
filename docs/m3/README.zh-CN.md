@@ -1,13 +1,13 @@
 # M3 工程试用指南
 
-Code Reader v0.10.1 包含本页介绍的工程视图。工程功能只对受信任的本地工作区开放，本文以 C/C++ 为例。本地阅读无需登录或启用 AI。
+Code Reader v0.10.8 包含本页介绍的工程视图。工程功能只对受信任的本地工作区开放，本文以 C/C++ 为例。本地阅读无需登录或启用 AI。
 
 ## 用仓库样例试读
 
-1. 安装 [v0.10.1 VSIX](https://github.com/shuiquanlong/code-reader/releases/tag/v0.10.1)，或按[开发者说明](../../README.md#开发者从源码运行)构建并启动扩展开发宿主。
+1. 安装 [v0.10.8 VSIX](https://github.com/shuiquanlong/code-reader/releases/tag/v0.10.8)，或按[开发者说明](../../README.md#开发者从源码运行)构建并启动扩展开发宿主。
 2. 用 VS Code 打开 [samples/reader/cpp](../../samples/reader/cpp) 目录。在 [handle.cpp 第 19 行](../../samples/reader/cpp/handle.cpp#L19) 点击 `save(msg)`，运行 **Code Reader: 开启跟随**。此时只有单文件流程图，没有启动索引。
 3. 选择 **调用关系**。第一次打开会建立内存索引，可随时取消。当前节点是 `PacketHandler::handle`。展开相邻函数可继续向上或向下查看，点边上的标签可查看调用位置。统计只覆盖已索引的文件，候选不累加进已解析次数。
-4. 切回 **函数流程**，在 `save(msg)` 所在卡片点 **转到定义**。没有语言服务时，唯一定义应定位到 [store.cpp 第 8 行](../../samples/reader/cpp/store.cpp#L8)。顶部返回箭头可回到原文档和原位置。普通单击语句仍定位到当前文件。
+4. 切回 **代码导读**，在 `save(msg)` 所在卡片点 **转到定义**。没有语言服务时，唯一定义应定位到 [store.cpp 第 8 行](../../samples/reader/cpp/store.cpp#L8)。顶部返回箭头可回到原文档和原位置。普通单击语句仍定位到当前文件。
 5. 选择 **项目结构**。展开 `handle.hpp` 查看类型、声明和头文件依赖。点击文件或符号旁的打开按钮可跳转。手动缩放后切换页签，再切回原页，检查缩放与选择是否保留。
 
 ### 类关系

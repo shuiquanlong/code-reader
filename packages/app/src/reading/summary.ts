@@ -1,7 +1,6 @@
 import { layoutFlow, type AiItem, type Diagram, type NodeSourceSpan, type ReadingAi } from "@tracer/core";
 import type { Viewport } from "@xyflow/react";
 
-export const SUMMARY_HEIGHT = 24;
 export const NO_ITEMS: readonly AiItem[] = [];
 
 export function visibleItems(ai?: ReadingAi): readonly AiItem[] {
@@ -45,15 +44,14 @@ export function summaryHint(item?: AiItem, definition?: string) {
 // Keep one expanded geometry alongside each immutable host graph. No AI text is cached here.
 const layouts = new WeakMap<Diagram, { key: string; graph: Diagram }>();
 
-export function summaryLayout(base: Diagram, summaries: Summaries): Diagram {
-  if (!summaries.size) return base;
-  const key = base.nodes.map(n => summaries.get(n.id)?.card ? "1" : "0").join("");
-  if (!key.includes("1")) return base; // row-only explanations never resize a card
+export function summaryLayout(base: Diagram, heights: ReadonlyMap<string, number>): Diagram {
+  if (!heights.size) return base;
+  const sizes = base.nodes.map(n => Math.max(n.height, Math.ceil(heights.get(n.id) ?? 0)));
+  if (sizes.every((h, i) => h === base.nodes[i]?.height)) return base;
+  const key = sizes.join(",");
   const cached = layouts.get(base);
   if (cached?.key === key) return cached.graph;
-  const nodes = base.nodes.map((node, i) => ({
-    ...node, height: node.height + (key[i] === "1" ? SUMMARY_HEIGHT : 0),
-  }));
+  const nodes = base.nodes.map((node, i) => ({ ...node, height: sizes[i] ?? node.height }));
   layoutFlow(nodes, base.edges);
   const graph = { ...base, nodes };
   layouts.set(base, { key, graph });

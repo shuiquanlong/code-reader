@@ -92,8 +92,8 @@ export function ReadingPlayer({ walk, speed, enabled, act, changeSpeed, cursor, 
             <div className="reader-explanation" key={walk.step}>
               {walk.explanation}
               {walk.reason && walk.reason !== walk.explanation && <strong>{walk.reason}</strong>}
-              {narration && <div className="reader-narration"><Icon name="sparkle" /> AI · {narration.brief}
-                {narration.detail && <span> {narration.detail.slice(0, 200)}</span>}</div>}
+              {narration && <div className="reader-narration"><Icon name="sparkle" /> AI · <strong>{narration.brief}</strong>
+                {narration.detail && <span>{narration.detail}</span>}</div>}
             </div>
           </div>
           {waiting && (

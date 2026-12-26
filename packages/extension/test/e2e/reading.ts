@@ -406,6 +406,7 @@ export async function runReadingTests(test: Test, reader: vscode.Uri, api: Readi
     const skip = config.inspect<boolean>("ai.skipConfirmation")?.globalValue;
     assert.equal(config.inspect<string>("ai.cacheDirectory")?.defaultValue, "");
     assert.equal(config.inspect<number>("ai.architectureTimeoutMinutes")?.defaultValue, 0);
+    assert.equal(config.inspect<number>("ai.architectureRetries")?.defaultValue, 2);
     assert.equal(config.inspect<number>("ai.readingTimeoutMinutes")?.defaultValue, 0);
     assert.equal(config.inspect<boolean>("ai.skipConfirmation")?.defaultValue, false);
     try {
@@ -648,6 +649,34 @@ export async function runReadingTests(test: Test, reader: vscode.Uri, api: Readi
     const restored = await painted(api, left, restoredPos, hidden.frames);
     assert.equal(restored.snapshot.title, "ReadPacket");
     assert.equal(restored.htmlLoads, first.htmlLoads);
+  });
+
+  await check("code guide follows file, type, and member function without a project index", async () => {
+    const header = vscode.Uri.joinPath(reader, "cpp", "handle.hpp");
+    const { editor, first } = await start(api, header, 25);
+    assert.equal(first.snapshot.parentType?.name, "Packet");
+    const next = async (type?: string) => until("painted code guide", () => {
+      const state = api.status();
+      const snap = state?.snapshot;
+      if (state?.busy || !snap?.fileGuide || snap.diagram || state?.frame?.revision !== snap.revision) return;
+      if (type ? snap.title === type : !snap.fileGuide.typeId) return snap;
+    });
+    move(editor, 1);
+    const file = await next();
+    assert.equal(file.symbols.filter(row => row.category === "type").length, 2);
+    move(editor, 10);
+    const type = await next("Packet");
+    const members = type.symbols.filter(row => row.ownerId === type.fileGuide?.typeId);
+    assert.ok(members.some(row => row.category === "field" && row.name === "m_raw"));
+    assert.ok(!members.some(row => row.name === "LastValue"));
+    const valid = members.find(row => row.name === "valid");
+    assert.ok(valid);
+    const { sessionId, revision, documentVersion } = type;
+    assert.equal(await api.reveal({ sessionId, revision, documentVersion, nodeId: valid.nodeId }), true);
+    const flow = await painted(api, editor, editor.selection.active, first.frames);
+    assert.equal(flow.snapshot.title, "valid");
+    assert.equal(flow.parses, first.parses);
+    assert.equal(flow.project?.phase, vscode.workspace.isTrusted ? "idle" : "unavailable");
   });
 
   await check("reading a file outline and its declarations uses only the open editor buffer", async () => {

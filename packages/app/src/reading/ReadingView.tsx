@@ -2,10 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { ReadingFocus, ThemeName, WalkAction } from "@tracer/core";
 import type { VSCodeHost } from "../host/VSCodeHost";
 import { Icon, IconButton } from "../ui/Icon";
+import { FileGuide } from "./FileGuide";
 import { ReadingCanvas } from "./ReadingCanvas";
-import { BusinessCanvas, ContextGuide, visibleOutline } from "./BusinessView";
+import { BusinessCanvas, ContextGuide, FunctionModes, visibleOutline } from "./BusinessView";
 import { ReadingMacros } from "./ReadingMacros";
 import { ReadingAiToolbar } from "./ReadingAiToolbar";
+import { FlowMemory } from "./FlowExplorer";
 import { ReadingArchitecture } from "./ReadingArchitecture";
 import { Elapsed } from "./Elapsed";
 import { GuideButton } from "./ReadingUsage";
@@ -18,6 +20,7 @@ import { visibleItems } from "./summary";
 import { canNavigate, initialState, receive, stampOf, ViewHistory } from "./state";
 import "./reading.css";
 import "./project.css";
+import "./flowExplorer.css";
 
 function applyTheme(theme: ThemeName, native: boolean) {
   document.documentElement.dataset.theme = theme;
@@ -29,6 +32,7 @@ type Props = { host: VSCodeHost; theme: ThemeName; native?: boolean };
 export function ReadingView({ host, theme, native = false }: Props) {
   const [state, dispatch] = useReducer(receive, initialState);
   const [history] = useState(() => new ViewHistory());
+  const [flowMemory] = useState(() => new FlowMemory());
   const [projectHistory] = useState(() => new ViewHistory());
   const [selectedTab, setSelectedTab] = useState<ReadingTab>("flow");
   const [detailKey, setDetailKey] = useState<string>();
@@ -91,6 +95,12 @@ export function ReadingView({ host, theme, native = false }: Props) {
     void host.call("revealNode", { ...stampOf(snapshot), ...target }).catch(() => setFailure(t.revealFailure));
   }, [host, enabled, snapshot, t]);
 
+  function openGuide(typeId?: string) {
+    if (!enabled || !snapshot) return;
+    void host.call("readingGuide", { ...stampOf(snapshot), typeId }).then(ok => {
+      if (!ok) setFailure(t.actionFailure);
+    }).catch(() => setFailure(t.actionFailure));
+  }
   const changePage = useCallback((index: number) => {
     if (!enabled || !snapshot) return;
     void host.call("readingPage", { ...stampOf(snapshot), index }).catch(() => setFailure(t.actionFailure));
@@ -134,7 +144,7 @@ export function ReadingView({ host, theme, native = false }: Props) {
   useEffect(() => {
     if (!snapshot || !enabled || architectureLoading || (projectPhase && projectPhase !== "ready") ||
         !hasGraph || (!auto && tab !== "calls" && tab !== "map") ||
-        (tab === "flow" && !snapshot.diagram) || (projectPhase && snapshot.macros?.active)) return;
+        (tab === "flow" && !snapshot.diagram && !snapshot.fileGuide) || (projectPhase && snapshot.macros?.active)) return;
     const handle = window.setTimeout(() => {
       void host.call("readingAi", { ...stampOf(snapshot), viewKey: snapshot.viewKey, action: "visit",
         module: tab, generation: graphGeneration, classKey }).catch(() => undefined);
@@ -186,7 +196,7 @@ export function ReadingView({ host, theme, native = false }: Props) {
         {project?.back && <IconButton data-action="back" icon="arrow-left" label={t.project.back}
           disabled={!enabled || project.phase !== "ready"} onClick={() => projectAction({ action: "back" })} />}
         <div className="reader-breadcrumb">
-          <Icon name={diagram ? "symbol-method" : "file-code"} />
+          <Icon name={diagram ? "symbol-method" : snapshot?.fileGuide?.typeId ? "symbol-class" : "file-code"} />
           <strong title={snapshot?.title}>{snapshot?.title || t.reader}</strong>
         </div>
         {snapshot && inFlow && <ReadingMacros snapshot={snapshot} host={host} enabled={enabled} onFailure={() => setFailure(t.actionFailure)} />}
@@ -206,13 +216,19 @@ export function ReadingView({ host, theme, native = false }: Props) {
         <div id="reader-flow" className="reader-scene" aria-hidden={!inFlow}>
           {snapshot && (
             <div className="reader-meta">
-              <span title={snapshot.fileName}>{snapshot.fileName}</span>
-              <span>{line ? t.line(line) : diagram ? t.startLine + snapshot.line : t.file}</span>
+              {diagram || snapshot.fileGuide?.typeId
+                ? <button type="button" className="code-back" disabled={!enabled} onClick={() => openGuide()}
+                    title={en ? "Back to file overview" : "返回文件概览"}><Icon name="arrow-left" />{snapshot.fileName}</button>
+                : <span title={snapshot.fileName}>{snapshot.fileName}</span>}
+              {snapshot.parentType && <button type="button" className="code-back" disabled={!enabled}
+                title={en ? "Return to type members" : "返回类型成员"} onClick={() => openGuide(snapshot.parentType?.nodeId)}>
+                <Icon name="symbol-class" />{snapshot.parentType.name}</button>}
+              <span>{line ? t.line(line) : diagram ? t.startLine + snapshot.line : snapshot.fileGuide?.typeId ? (en ? "Type members" : "类型成员") : t.file}</span>
               {diagram && (overview || !showPager) && <span>{t.nodes(overview ? outline.nodes.length : page?.total ?? diagram.nodes.length)}</span>}
               {diagram && !snapshot.canWalk && <strong className="reader-static">{t.static}</strong>}
               {guide && <GuideButton key={view + "/guide"} item={guide} usage={entry?.usage} title={snapshot.title} />}
               {ai && <ContextGuide key={view + "/context"} ai={ai} en={en} />}
-              {!diagram && project?.phase === "ready" && project.currentType &&
+              {!diagram && !snapshot.fileGuide && project?.phase === "ready" && project.currentType &&
                 <button type="button" className="reader-guide" disabled={!enabled || ai?.phase === "running"}
                   title={project.currentType}
                   onClick={() => { void host.call("readingAi", { ...stampOf(snapshot), viewKey: snapshot.viewKey, action: "context" })
@@ -220,20 +236,17 @@ export function ReadingView({ host, theme, native = false }: Props) {
                   <Icon name="symbol-class" />{en ? "Explain current type" : "讲解当前类型"}</button>}
             </div>
           )}
-          {diagram && ai?.functionJob && <div className="reader-function-progress">
+          {(diagram || snapshot?.fileGuide) && ai?.functionJob && <div className="reader-function-progress">
             <Elapsed key={ai.functionJob.startedAt} start={ai.functionJob.startedAt} limit={ai.functionJob.timeoutMinutes}
-              label={ai.functionJob.kind === "combined" ? en ? "Summary + overview" : "摘要 + 概要" : ai.functionJob.kind === "outline" ? en ? "AI flow" : "后台归纳" : en ? "AI summary" : "后台摘要"} en={en} />
+              label={ai.functionJob.kind === "guide" ? en ? "Code guide" : "批量讲解" : ai.functionJob.kind === "combined" ? en ? "Summary + overview" : "摘要 + 概要" : ai.functionJob.kind === "outline" ? en ? "AI flow" : "后台归纳" : en ? "AI summary" : "后台摘要"} en={en} />
           </div>}
-          {diagram && snapshot && ai && ai.phase !== "unavailable" && (outline || showPager) && <div className="reader-mode">
-            {outline && <div role="group" aria-label={en ? "Detail level" : "图的详细程度"}>
-              <button type="button" aria-pressed={!overview} onClick={() => setDetailKey(outline.key)}>{en ? "Detail" : "详细"}</button>
-              <button type="button" aria-pressed={overview} onClick={() => setDetailKey(undefined)}>{en ? "Overview" : "概要"}</button>
-            </div>}
-            <span title={outline?.origin}>{overview ? outline.partial
-              ? en ? "AI · Partial source" : "AI 推断 · 源码覆盖不完整"
-              : en ? "AI flow · Select a step for source" : "AI 推断 · 点击步骤查看源码"
-              : showPager ? en ? "All function sections" : "归纳整个函数的所有分段" : ""}</span>
-          </div>}
+          {diagram && snapshot && ai && ai.phase !== "unavailable" && <FunctionModes
+            key={snapshot.revision + "/" + (ai.functionJob?.startedAt ?? "")} ai={ai} en={en} enabled={enabled}
+            paged={!!showPager} overview={overview} setDetailKey={setDetailKey} request={action => {
+              setFailure("");
+              void host.call("readingAi", { ...stampOf(snapshot), viewKey: snapshot.viewKey, action })
+                .then(ok => { if (!ok) setFailure(t.actionFailure); }, () => setFailure(t.actionFailure));
+            }} />}
           {showPager && !overview && <ReaderPager page={page} changePage={enabled ? changePage : undefined} />}
           {diagram && snapshot ? (
             <>
@@ -248,6 +261,9 @@ export function ReadingView({ host, theme, native = false }: Props) {
               {!overview && snapshot.canWalk && <ReadingPlayer walk={walk} speed={speed} enabled={enabled && inFlow} cursor={cursor}
                 act={act} changeSpeed={changeSpeed} line={sourceLine(walk)} narration={narration} />}
             </>
+          ) : snapshot?.fileGuide ? (
+            <FileGuide key={view} snapshot={snapshot} notes={ai?.fileNotes} enabled={enabled}
+              open={openGuide} reveal={nodeId => reveal({ nodeId })} />
           ) : snapshot?.symbols.length ? (
             <section className="reader-symbols">
               <h2>{t.symbols}</h2>
@@ -267,7 +283,11 @@ export function ReadingView({ host, theme, native = false }: Props) {
           )}
         </div>
         {tab === "architecture" && project && snapshot && <ReadingArchitecture
-          history={projectHistory} ai={ai} enabled={enabled} en={en}
+          history={projectHistory} ai={ai} enabled={enabled} en={en} memory={flowMemory}
+          navigate={(nodeId, next) => {
+            void host.call("readingAi", { ...stampOf(snapshot), viewKey: snapshot.viewKey, action: "architectureSource", nodeId })
+              .then(ok => { if (!ok) setFailure(t.actionFailure); else if (next) switchTab(next); }, () => setFailure(t.actionFailure));
+          }}
           send={(action, nodeId) => {
             setFailure("");
             void host.call("readingAi", { ...stampOf(snapshot), viewKey: snapshot.viewKey, action, nodeId })

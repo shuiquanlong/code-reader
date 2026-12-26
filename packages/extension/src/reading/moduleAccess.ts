@@ -75,8 +75,10 @@ export class ModuleAccess {
       const detail = [root, modelLabel(model), "remote" in model ? model.endpoint : "local" in model ? localAddress(model) : model.id,
         en ? "On entry and navigation, load saved results first. Long functions continue through all remaining batches without another preview, even after the panel closes. Multiple requests may leave your device and use quota." :
           "进入或跳转后优先读取缓存。长函数会自动分批处理到完成，不再逐批确认。关闭阅读面板后仍会继续，可能多次发送数据到本机以外并消耗额度。",
-        en ? "Saved functions: signatures, statements, branch conditions and verified briefs for summaries and flows. Calls and structure: names and relationships. Classes: declarations and relationships. Architecture: saved project structure and symbols." :
-          "函数流程会发送已保存的签名、语句、分支条件和已校验简述，用于摘要与概要。调用关系和项目结构发送名称与关系。类关系发送声明和协作线索。全局架构会扫描工作区文件夹，发送结构与符号信息。",
+        en ? "Code guide: type and member declarations, function signatures, possible call names. Saved functions: signatures, statements, branch conditions and verified briefs for summaries and flows. Calls and structure: names and relationships. Classes: declarations and relationships. Architecture: project structure, symbols and flow summaries. Selecting a missing flow generates it. Detailed code excerpts need a separate preview." :
+          "代码导读按文件或类型发送声明、成员名、函数签名与调用名。进入函数后发送已保存的签名、语句、分支条件和已校验简述，用于摘要与概要。调用关系和项目结构发送名称与关系。类关系发送声明和协作线索。全局架构会扫描工作区文件夹，发送结构、符号信息与流程概述。选中未生成的主流程会自动补齐，深入步骤发送源码片段前会另行确认。",
+        en ? "Architecture analysis can retry failed stages and repair links from step numbers, titles and conditions. Default is two retries per stage, adjustable in settings." :
+          "全局架构会自动重试失败阶段，并根据步骤编号、标题和条件自动补连线。每个阶段默认最多重试 2 次，可在设置中调整。",
         en ? "This enables AI requests and persists across restarts for this folder and model. Disable in AI analysis → Automatic analysis." :
           "同时启用模型请求，重启后仍对本文件夹和此模型生效。可在「AI 分析 → 进入模块自动分析」中关闭。",
       ].join("\n\n");

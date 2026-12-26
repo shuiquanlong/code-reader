@@ -8,9 +8,26 @@ import { IconButton } from "../ui/Icon";
 import { ReadingActions, readerNodes, type ReaderNode } from "./ReadingCard";
 import { edgeLabel, Labels } from "./labels";
 import { anchorViewport, indexSummaries, NO_SUMMARIES, summaryLayout } from "./summary";
-import { canvasArea, initialViewport, onResize, panIntoView, stampOf, type Size, type ViewHistory } from "./state";
+import { canvasArea, initialViewport, onResize, panIntoView, stampOf, type ViewHistory } from "./state";
 
 type Instance = ReactFlowInstance<ReaderNode, FlowEdge>;
+type FlowNode = Diagram["nodes"][number];
+
+// A node with long explanations can exceed the viewport. In that case
+// follow the source row and its explanation instead of centering the node.
+function focusViewport(area: HTMLElement, node: FlowNode, view: Viewport, followWalk: boolean) {
+  const size = { width: area.clientWidth, height: area.clientHeight };
+  const available = canvasArea(size);
+  if (!area.hasAttribute("data-inline")) return followWalk ? onResize(node, view, available) : panIntoView(node, view, size);
+  if (node.height * view.zoom + 24 <= available.height) return onResize(node, view, available);
+  const row = area.querySelector<HTMLElement>(
+    `.reader-card[data-annotated][data-node-id="${CSS.escape(node.id)}"] .reader-row:has([data-current=true])`,
+  );
+  const offset = row ? row.offsetTop + (row.parentElement?.offsetTop ?? 0) : 0;
+  const height = Math.min(row?.offsetHeight ?? node.height, Math.max(1, available.height - 24) / view.zoom);
+  return onResize({ ...node, y: node.y + offset, height }, view, available);
+}
+
 type GraphProps = {
   diagram: Diagram;
   sources: ReadingSnapshot["sources"];
@@ -81,7 +98,8 @@ export function ReadingCanvas({ host, snapshot, diagram: base, items, cursor, re
   const { viewKey, documentVersion } = snapshot;
   const t = useContext(Labels);
   const summaries = useMemo(() => indexSummaries(items, snapshot.sources), [items, snapshot.sources]);
-  const projected = useMemo(() => summaryLayout(base, summaries), [base, summaries]);
+  const [measured, setMeasured] = useState<{ base: Diagram; graph: Diagram }>();
+  const projected = summaries.size && measured?.base === base ? measured.graph : base;
   // Defer geometry changes during a gesture. Hidden or revoked text disappears immediately.
   const [held, setHeld] = useState<Diagram>();
   const diagram = held ?? projected;
@@ -96,7 +114,27 @@ export function ReadingCanvas({ host, snapshot, diagram: base, items, cursor, re
   const area = useRef<HTMLDivElement>(null);
   const focused = useRef<Diagram["nodes"][number] | undefined>(undefined);
 
-  // Measure once, never refit a user's viewport because the editor split changed.
+  // Measure the actual wrapped text in layout pixels, independent of the
+  // canvas zoom. Batch all card changes into one layout, including font loads.
+  useLayoutEffect(() => {
+    if (!flow || held || !summaries.size || !area.current) return;
+    const cards = area.current.querySelectorAll<HTMLElement>(".reader-card[data-annotated]");
+    const heights = new Map<string, number>();
+    const measure = () => {
+      for (const card of cards) {
+        const id = card.dataset.nodeId;
+        if (id && card.offsetHeight) heights.set(id, card.offsetHeight);
+      }
+      const graph = summaryLayout(base, heights);
+      setMeasured(previous => previous?.graph === graph ? previous : { base, graph });
+    };
+    const observer = new ResizeObserver(measure);
+    for (const card of cards) observer.observe(card);
+    measure();
+    return () => observer.disconnect();
+  }, [base, flow, held, summaries]);
+
+  // Set the initial zoom once. Later changes keep the user's zoom level.
   useLayoutEffect(() => {
     if (viewport || !area.current) return;
     const observer = new ResizeObserver(entries => {
@@ -142,7 +180,7 @@ export function ReadingCanvas({ host, snapshot, diagram: base, items, cursor, re
       const node = focused.current;
       if (node && (element.clientWidth < width || element.clientHeight < height)) {
         const view = flow.getViewport();
-        const next = onResize(node, view, canvasArea({ width: element.clientWidth, height: element.clientHeight }));
+        const next = focusViewport(element, node, view, true);
         if (next !== view) void flow.setViewport(next);
       }
       width = element.clientWidth;
@@ -159,12 +197,14 @@ export function ReadingCanvas({ host, snapshot, diagram: base, items, cursor, re
     focused.current = diagram.nodes.find(n => n.id === targetId);
     if (!flow) return;
     const view = flow.getViewport();
-    const next = anchorViewport(before, diagram, view, targetId ?? selected ?? undefined);
+    const anchor = anchorViewport(before, diagram, view, targetId ?? selected ?? undefined);
+    const next = focused.current && area.current && summaries.size
+      ? focusViewport(area.current, focused.current, anchor, followWalk) : anchor;
     if (next !== view) {
       void flow.setViewport(next);
       history.save(viewKey, documentVersion, next, selected);
     }
-  }, [diagram, flow, targetId, selected, history, viewKey, documentVersion]);
+  }, [diagram, flow, targetId, selected, history, viewKey, documentVersion, summaries, followWalk]);
 
   useLayoutEffect(() => {
     if (!flow || !area.current) return;
@@ -172,8 +212,7 @@ export function ReadingCanvas({ host, snapshot, diagram: base, items, cursor, re
     const target = previous.current.nodes.find(n => n.id === targetId);
     focused.current = target;
     if (target) {
-      const size: Size = { width: area.current.clientWidth, height: area.current.clientHeight };
-      const next = followWalk ? onResize(target, view, canvasArea(size)) : panIntoView(target, view, size);
+      const next = focusViewport(area.current, target, view, followWalk);
       if (next !== view) void flow.setViewport(next);
     }
     if (!snapshot.measure) return;
@@ -183,10 +222,10 @@ export function ReadingCanvas({ host, snapshot, diagram: base, items, cursor, re
       }).catch(() => undefined);
     });
     return () => cancelAnimationFrame(frame);
-  }, [cursor, flow, history, host, snapshot, viewKey, targetId, followWalk]);
+  }, [cursor, flow, history, host, snapshot, viewKey, targetId, followWalk, walk?.spanIndex]);
 
   return (
-    <div className="reader-canvas" ref={area}>
+    <div className="reader-canvas" ref={area} data-inline={summaries.size ? true : undefined}>
       {viewport && (
         <ReadingActions.Provider value={{ cursor, selected, walk, followWalk, changePage, reveal: reveal ? select : undefined,
           summaries: diagram === projected ? summaries : NO_SUMMARIES }}>

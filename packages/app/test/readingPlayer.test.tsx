@@ -19,6 +19,16 @@ function render(state: WalkState | null, language = "zh-CN") {
 }
 
 describe("walkthrough presentation", () => {
+  it("shows the complete AI explanation for the current step, including the end of long text", () => {
+    const detail = "检查配置".repeat(60) + "\n最后检查 <limit>";
+    const html = renderToStaticMarkup(
+      <ReadingPlayer walk={walk} enabled speed={1} cursor={null} act={vi.fn()} changeSpeed={vi.fn()}
+        narration={{ nodeId: walk.nodeId, brief: "读取参数", detail }} />,
+    );
+    expect(html).toContain("<strong>读取参数</strong>");
+    expect(html).toContain("最后检查 &lt;limit&gt;");
+  });
+
   it("labels static playback, start controls and the selected speed", () => {
     const html = render(null);
     expect(html).toContain("静态推演 · 未执行程序");

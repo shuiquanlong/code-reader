@@ -12,6 +12,10 @@ Exact versions and package metadata are in [package-lock.json](package-lock.json
 
 [VS Code Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft and contributors provides icons used by the UI. The icons are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and the code is under MIT. The project references the published font without editing its glyphs. Names and trademarks belong to their respective owners.
 
+## GitHub release v0.10.8
+
+The code guide, main flow sequence diagrams and automatic retry features use the same dependency versions as v0.10.1. See the [notices included in the VSIX](packages/extension/THIRD_PARTY_NOTICES.txt).
+
 ## GitHub release v0.10.1
 
 This release adds multilingual reading, project indexing, architecture reports and optional AI analysis. It uses the same dependency versions as v0.5.4. The [bundled notices](packages/extension/THIRD_PARTY_NOTICES.txt) cover the extension, index worker, webview and parsers. Model services are configured separately.
